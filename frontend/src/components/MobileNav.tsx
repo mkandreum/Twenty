@@ -1,6 +1,22 @@
 import React, { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { blueGlass, icons, BLUE } from '../liquid';
+import { icons, BLUE } from '../liquid';
+import { useTheme } from '../contexts/ThemeContext';
+
+/**
+ * Cristal esmerilado claro (u oscuro en modo oscuro) para que la pestaña
+ * activa, en el azul de Twentty, destaque sobre él.
+ */
+const BAR_STYLE = {
+  light: {
+    glass: { surface: 'rgba(255,255,255,0.72)', fallback: 'rgba(250,251,253,0.96)', rim: 'rgba(0,85,153,0.18)' },
+    colors: { accent: BLUE, onAccent: '#ffffff', content: '#4a6378' },
+  },
+  dark: {
+    glass: { surface: 'rgba(17,17,17,0.68)', fallback: 'rgba(24,24,26,0.96)', rim: 'rgba(255,255,255,0.14)' },
+    colors: { accent: BLUE, onAccent: '#ffffff', content: 'rgba(241,245,249,0.82)' },
+  },
+};
 
 /**
  * Barra de cristal del móvil (píldora de LiquidUI). En el ordenador no aparece:
@@ -29,6 +45,7 @@ const MobileNav: React.FC = () => {
   const pill = useRef<any>(null);
   const navigate = useNavigate();
   const location = useLocation();
+  const { theme } = useTheme();
   const latest = useRef({ navigate, pathname: location.pathname });
   latest.current = { navigate, pathname: location.pathname };
 
@@ -37,10 +54,10 @@ const MobileNav: React.FC = () => {
     if (!LB || !host.current) return;
     pill.current = LB.createPill(host.current, {
       items: TABS.map((t) => ({ label: t.label, icon: t.icon })),
-      selectedIndex: Math.max(0, indexForPath(location.pathname)),
+      selectedIndex: Math.max(0, indexForPath(latest.current.pathname)),
       maxWidth: window.innerWidth - 24,
-      colors: { accent: '#ffffff', onAccent: BLUE, content: 'rgba(255,255,255,0.88)' },
-      glass: blueGlass,
+      colors: BAR_STYLE[theme].colors,
+      glass: BAR_STYLE[theme].glass,
       onSelect: (i: number) => {
         const tab = TABS[i];
         if (!tab.path) {
@@ -54,7 +71,7 @@ const MobileNav: React.FC = () => {
     });
     return () => { pill.current?.destroy(); pill.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [theme]); // el cristal se elige al crear la barra: se rehace al cambiar de tema
 
   // La ruta manda: si se navega desde otro sitio, la lente se mueve sola
   useEffect(() => {
