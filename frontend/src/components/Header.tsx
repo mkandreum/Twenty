@@ -51,7 +51,7 @@ const Header: React.FC = () => {
     try {
       const res = await api.get('/notifications');
       setNotifications(res.data.notifications);
-      setUnreadNotifsCount(res.data.notifications.filter((n: any) => !n.read).length);
+      setUnreadNotifsCount(res.data.unreadCount ?? res.data.notifications.filter((n: any) => !n.read).length);
     } catch (e) {
       console.error('Error fetching notifications:', e);
     }
@@ -91,7 +91,7 @@ const Header: React.FC = () => {
   const handleGroupAction = async (type: string) => {
     // Find notification IDs of this type
     const relatedNotifs = notifications.filter(n => {
-      if (type === 'friendships') return n.type === 'friendship';
+      if (type === 'friendships') return n.type === 'friendship' || n.type === 'friendship_accepted';
       if (type === 'tags') return ['tag', 'tag_photo'].includes(n.type);
       if (type === 'comments') return ['comment', 'comment_photo', 'comment_post', 'tag'].includes(n.type);
       if (type === 'messages') return n.type === 'message';
@@ -147,24 +147,20 @@ const Header: React.FC = () => {
     // Navigation logic
     try {
       if (['comment_photo', 'tag_photo'].includes(notif.type)) {
-        // Fetch photo details to open in modal
-        const res = await api.get(`/photos/user/${notif.userId}`); // This gets all user photos, better to have a single photo endpoint
-        // However, we don't have a getSinglePhoto by ID in backend routes yet that returns full Photo object for modal
-        // Let's check if we can get it from extra.routes.ts... no, let's just navigate to gallery for now if we can't open reliably
-        // Actually, we can fetch all photos and find the one with relatedId
-        const photoRes = await api.get(`/photos/user/${notif.userId}`);
-        const photos = photoRes.data.photos;
-        const targetPhoto = photos.find((p: any) => p.id === notif.relatedId);
-
-        if (targetPhoto) {
-          openPhoto(targetPhoto, photos);
-        } else {
-          handleNavigate(`/profile/${notif.userId}`);
-        }
+        // La foto puede ser de otra persona (p. ej. cuando te etiquetan):
+        // primero se averigua su dueño y luego se carga su galería.
+        const photoRes = await api.get(`/photos/${notif.relatedId}`);
+        const ownerId = photoRes.data.photo.userId;
+        const albumRes = await api.get(`/photos/user/${ownerId}`);
+        const photos = albumRes.data.photos;
+        const targetPhoto = photos.find((p: any) => p.id === notif.relatedId) || photoRes.data.photo;
+        openPhoto(targetPhoto, photos);
       } else if (['comment_post', 'tag_post', 'status_post', 'video_post', 'photo_post'].includes(notif.type)) {
         handleNavigate('/');
-      } else if (notif.type === 'message') {
-        handleNavigate('/'); // Or inbox if available
+      } else if (notif.type === 'message' && notif.relatedUserId) {
+        handleNavigate(`/profile/${notif.relatedUserId}`);
+      } else if (notif.type === 'friendship_accepted' && notif.relatedUserId) {
+        handleNavigate(`/profile/${notif.relatedUserId}`);
       } else if (notif.type === 'friendship') {
         handleNavigate('/'); // Handled in Feed/Home
       } else {
@@ -372,7 +368,7 @@ const Header: React.FC = () => {
                                   {['tag_photo', 'tag_post'].includes(notif.type) && <Tag size={14} />}
                                   {['photo_post', 'video_post', 'status_post'].includes(notif.type) && <Bell size={14} />}
                                   {notif.type === 'message' && <Mail size={14} />}
-                                  {notif.type === 'friendship' && <UserPlus size={14} />}
+                                  {['friendship', 'friendship_accepted'].includes(notif.type) && <UserPlus size={14} />}
                                 </div>
                                 <div className="flex-1 min-w-0">
                                   <p className={`text-[11px] leading-tight ${!notif.read ? 'text-[var(--text-main)] font-bold' : 'text-gray-400'}`}>

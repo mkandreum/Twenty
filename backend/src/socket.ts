@@ -1,143 +1,156 @@
 import { Server, Socket } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import { prisma } from './index';
+import { areFriends } from './middleware/privacy';
+import { toId } from './utils';
 
-interface ConnectedUser {
-    userId: number;
-    socketId: string;
-}
+export const MAX_MESSAGE_LENGTH = 2000;
 
-const connectedUsers: ConnectedUser[] = [];
+// userId -> nº de conexiones abiertas (móvil + ordenador cuentan como una persona)
+const onlineCounts = new Map<number, number>();
+
+export const isOnline = (userId: number) => (onlineCounts.get(userId) || 0) > 0;
+
+/**
+ * Se puede escribir a un amigo, o contestar a alguien que te ha escrito
+ * antes (para no dejar conversaciones a medias si se deja de ser amigos).
+ */
+export const canMessage = async (senderId: number, recipientId: number): Promise<boolean> => {
+    if (senderId === recipientId) return false;
+    if (await areFriends(senderId, recipientId)) return true;
+    const previous = await prisma.message.findFirst({
+        where: { senderId: recipientId, receiverId: senderId },
+        select: { id: true }
+    });
+    return !!previous;
+};
+
+type Ack = (response: { ok: boolean; error?: string; message?: unknown }) => void;
 
 export const initSocketHandlers = (io: Server) => {
     // Middleware to verify JWT token
     io.use((socket, next) => {
-        const token = socket.handshake.auth.token;
+        const token = socket.handshake.auth?.token;
         if (!token) {
             return next(new Error('Authentication error'));
         }
 
-        const secret = process.env.JWT_SECRET;
-        if (!secret) {
-            console.error('JWT_SECRET not configured');
-            return next(new Error('Internal server error'));
-        }
-
-        jwt.verify(token, secret, (err: any, decoded: any) => {
+        jwt.verify(token, process.env.JWT_SECRET!, (err: any, decoded: any) => {
             if (err) return next(new Error('Authentication error'));
             (socket as any).userId = (decoded as { userId: number }).userId;
             next();
         });
     });
 
-    const broadcastOnlineUsers = () => {
-        const onlineIds = Array.from(new Set(connectedUsers.map(u => u.userId)));
-        io.emit('online_users', onlineIds);
-    };
+    const onlineIds = () => Array.from(onlineCounts.keys());
+    const broadcastOnlineUsers = () => io.emit('online_users', onlineIds());
 
     io.on('connection', (socket: Socket) => {
-        const userId = (socket as any).userId;
+        const userId: number = (socket as any).userId;
         if (!userId) {
             socket.disconnect();
             return;
         }
 
-        console.log(`👤 User ${userId} connected via socket ${socket.id}`);
-
-        // Join user to their own room for private notifications
         socket.join(`user_${userId}`);
 
-        // Track connected user
-        connectedUsers.push({ userId, socketId: socket.id });
-        broadcastOnlineUsers();
+        const wasOnline = isOnline(userId);
+        onlineCounts.set(userId, (onlineCounts.get(userId) || 0) + 1);
+        if (!wasOnline) broadcastOnlineUsers();
+        else socket.emit('online_users', onlineIds());
 
-        // Request initial online users
         socket.on('get_online_users', () => {
-            const onlineIds = Array.from(new Set(connectedUsers.map(u => u.userId)));
-            socket.emit('online_users', onlineIds);
+            socket.emit('online_users', onlineIds());
         });
 
-        // Chat messaging logic
-        socket.on('send_message', async (data: { recipientId: number, content: string }) => {
-            const { recipientId, content } = data;
-            const senderId = userId; // ALWAYS use the verified userId from the token
-
+        // Chat. El remitente SIEMPRE es el del token; el cliente recibe un ack
+        // para saber si el mensaje se guardó (antes se perdía sin avisar).
+        socket.on('send_message', async (data: { recipientId: unknown; content: unknown }, ack?: Ack) => {
+            const reply: Ack = typeof ack === 'function' ? ack : () => undefined;
             try {
-                // Save message to DB
+                const recipientId = toId(data?.recipientId);
+                const content = typeof data?.content === 'string' ? data.content.trim() : '';
+
+                if (!recipientId || !content) {
+                    reply({ ok: false, error: 'Mensaje vacío' });
+                    return;
+                }
+                if (content.length > MAX_MESSAGE_LENGTH) {
+                    reply({ ok: false, error: 'Mensaje demasiado largo' });
+                    return;
+                }
+                if (!(await canMessage(userId, recipientId))) {
+                    reply({ ok: false, error: 'Solo puedes escribir a tus amigos' });
+                    return;
+                }
+
                 const message = await prisma.message.create({
-                    data: {
-                        senderId,
-                        receiverId: recipientId,
-                        content
-                    },
-                    include: {
-                        sender: {
-                            select: { id: true, name: true, avatar: true }
-                        }
-                    }
+                    data: { senderId: userId, receiverId: recipientId, content },
+                    include: { sender: { select: { id: true, name: true, avatar: true } } }
                 });
 
-                // Emit to recipient's room
                 io.to(`user_${recipientId}`).emit('new_message', message);
-                // Also emit back to sender (for multi-device sync)
-                socket.emit('message_sent', message);
+                // A todas las conexiones del remitente (multi-dispositivo)
+                io.to(`user_${userId}`).emit('message_sent', message);
+                reply({ ok: true, message });
 
-                // Create notification for recipient
-                await prisma.notification.create({
+                const notification = await prisma.notification.create({
                     data: {
                         userId: recipientId,
                         type: 'message',
-                        content: `Has recibido un nuevo mensaje de ${message.sender.name}`,
-                        relatedId: senderId
+                        content: `${message.sender.name} te ha enviado un mensaje`,
+                        relatedId: message.id,
+                        relatedUserId: userId
                     }
                 });
-
-                io.to(`user_${recipientId}`).emit('notification', {
-                    type: 'message',
-                    content: `Nuevo mensaje de ${message.sender.name}`
-                });
-
+                io.to(`user_${recipientId}`).emit('notification', notification);
             } catch (error) {
                 console.error('Error handling send_message:', error);
+                reply({ ok: false, error: 'No se pudo enviar el mensaje' });
             }
         });
 
         // Typing indicators
-        socket.on('typing', (data: { recipientId: number }) => {
-            io.to(`user_${data.recipientId}`).emit('user_typing', { senderId: userId });
+        socket.on('typing', (data: { recipientId: unknown }) => {
+            const recipientId = toId(data?.recipientId);
+            if (recipientId) io.to(`user_${recipientId}`).emit('user_typing', { senderId: userId });
         });
 
-        socket.on('stop_typing', (data: { recipientId: number }) => {
-            io.to(`user_${data.recipientId}`).emit('user_stop_typing', { senderId: userId });
+        socket.on('stop_typing', (data: { recipientId: unknown }) => {
+            const recipientId = toId(data?.recipientId);
+            if (recipientId) io.to(`user_${recipientId}`).emit('user_stop_typing', { senderId: userId });
         });
 
-        socket.on('mark_messages_read', async (data: { senderId: number }) => {
-            const { senderId: partnerId } = data;
+        socket.on('mark_messages_read', async (data: { senderId: unknown }) => {
+            const partnerId = toId(data?.senderId);
+            if (!partnerId) return;
             try {
-                await prisma.message.updateMany({
-                    where: {
-                        senderId: partnerId,
-                        receiverId: userId,
-                        read: false
-                    },
-                    data: {
-                        read: true
-                    }
+                const result = await prisma.message.updateMany({
+                    where: { senderId: partnerId, receiverId: userId, read: false },
+                    data: { read: true }
                 });
 
-                // Notify the partner that their messages have been read
-                io.to(`user_${partnerId}`).emit('messages_read', { readerId: userId });
+                // Quitar también las notificaciones de "nuevo mensaje" de esa persona
+                await prisma.notification.updateMany({
+                    where: { userId, type: 'message', relatedUserId: partnerId, read: false },
+                    data: { read: true }
+                });
+
+                if (result.count > 0) {
+                    io.to(`user_${partnerId}`).emit('messages_read', { readerId: userId });
+                }
             } catch (error) {
                 console.error('Error handling mark_messages_read:', error);
             }
         });
 
         socket.on('disconnect', () => {
-            const index = connectedUsers.findIndex(u => u.socketId === socket.id);
-            if (index !== -1) {
-                connectedUsers.splice(index, 1);
-                console.log(`👤 User ${userId} disconnected`);
+            const remaining = (onlineCounts.get(userId) || 1) - 1;
+            if (remaining <= 0) {
+                onlineCounts.delete(userId);
                 broadcastOnlineUsers();
+            } else {
+                onlineCounts.set(userId, remaining);
             }
         });
     });

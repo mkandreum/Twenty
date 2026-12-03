@@ -10,17 +10,21 @@ const ChatWindow = ({
    friend,
    onClose,
    currentUser,
-   bottomOffset
+   bottomOffset,
+   isOnline
 }: {
    friend: User,
    onClose: () => void,
    currentUser: User,
-   bottomOffset: number
+   bottomOffset: number,
+   isOnline: boolean
 }) => {
    const { socket } = useSocket();
    const [messages, setMessages] = useState<any[]>([]);
    const [inputText, setInputText] = useState('');
    const [isFriendTyping, setIsFriendTyping] = useState(false);
+   const [sendError, setSendError] = useState<string | null>(null);
+   const [isSending, setIsSending] = useState(false);
    const scrollRef = React.useRef<HTMLDivElement>(null);
 
    // Remove the internal viewport effect and bottomOffset state from here
@@ -32,7 +36,8 @@ const ChatWindow = ({
 
       const handleNewMessage = (message: any) => {
          if (message.senderId === friend.id || message.receiverId === friend.id) {
-            setMessages(prev => [...prev, message]);
+            // Evitar duplicados (el mensaje puede llegar por el ack y por message_sent)
+            setMessages(prev => (prev.some(m => m.id === message.id) ? prev : [...prev, message]));
             // If message is from friend, mark as read immediately since chat is open
             if (message.senderId === friend.id) {
                socket.emit('mark_messages_read', { senderId: friend.id });
@@ -91,24 +96,42 @@ const ChatWindow = ({
 
    const handleSend = async (e?: React.FormEvent) => {
       e?.preventDefault();
-      if (!inputText.trim() || !socket) return;
+      const text = inputText.trim();
+      if (!text || isSending) return;
 
-      socket.emit('send_message', {
-         senderId: currentUser.id,
-         recipientId: friend.id,
-         content: inputText
-      });
-      setInputText('');
-      socket.emit('stop_typing', { recipientId: friend.id, senderId: currentUser.id });
+      if (!socket || !socket.connected) {
+         setSendError('Sin conexión. Inténtalo de nuevo en unos segundos.');
+         return;
+      }
+
+      setIsSending(true);
+      setSendError(null);
+      // El servidor confirma si el mensaje se ha guardado; si no, el texto se conserva
+      socket.timeout(8000).emit(
+         'send_message',
+         { recipientId: friend.id, content: text },
+         (err: Error | null, res?: { ok: boolean; error?: string; message?: any }) => {
+            setIsSending(false);
+            if (err || !res?.ok) {
+               setSendError(res?.error || 'No se pudo enviar el mensaje');
+               return;
+            }
+            setInputText(current => (current.trim() === text ? '' : current));
+            if (res.message) {
+               setMessages(prev => (prev.some(m => m.id === res.message.id) ? prev : [...prev, res.message]));
+            }
+         }
+      );
+      socket.emit('stop_typing', { recipientId: friend.id });
    };
 
    const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
       setInputText(e.target.value);
       if (socket) {
          if (e.target.value.length > 0) {
-            socket.emit('typing', { recipientId: friend.id, senderId: currentUser.id });
+            socket.emit('typing', { recipientId: friend.id });
          } else {
-            socket.emit('stop_typing', { recipientId: friend.id, senderId: currentUser.id });
+            socket.emit('stop_typing', { recipientId: friend.id });
          }
       }
    };
@@ -124,7 +147,7 @@ const ChatWindow = ({
             onClick={onClose}
          >
             <div className="flex items-center gap-2 font-bold text-[13px]">
-               <div className="w-2.5 h-2.5 rounded-full bg-[#59B200] border border-white shadow-[0_0_4px_rgba(89,178,0,0.5)]"></div>
+               <div className={`w-2.5 h-2.5 rounded-full border border-white ${isOnline ? 'bg-[#59B200] shadow-[0_0_4px_rgba(89,178,0,0.5)]' : 'bg-gray-400'}`}></div>
                {friend.name}
             </div>
             <div className="flex gap-2.5">
@@ -180,20 +203,26 @@ const ChatWindow = ({
 
          {/* Input area */}
          <div className="p-2 border-t border-[var(--border-soft)] bg-[var(--bg-color)] transition-colors duration-200">
+            {sendError && (
+               <div className="text-[10px] text-red-500 mb-1 px-1" role="alert">{sendError}</div>
+            )}
             <form onSubmit={handleSend} className="flex gap-2 items-center">
                <div className="relative flex-1">
                   <input
                      type="text"
                      className="w-full bg-[var(--input-bg)] text-[var(--input-text)] border border-[var(--border-color)] rounded-full py-1.5 px-3 text-[12px] focus:outline-none focus:border-[#005599] focus:ring-1 focus:ring-[#005599]/30 transition-[border-color,box-shadow]"
                      value={inputText}
+                     maxLength={2000}
+                     aria-label={`Mensaje para ${friend.name}`}
                      onChange={handleInputChange}
-                     onBlur={() => socket?.emit('stop_typing', { recipientId: friend.id, senderId: currentUser.id })}
+                     onBlur={() => socket?.emit('stop_typing', { recipientId: friend.id })}
                      placeholder="Escribe un mensaje..."
                   />
                </div>
                <button
                   type="submit"
-                  disabled={!inputText.trim()}
+                  disabled={!inputText.trim() || isSending}
+                  aria-label="Enviar mensaje"
                   className={`p-1.5 rounded-full transition-[background-color,transform,opacity] flex items-center justify-center ${inputText.trim() ? 'bg-[#005599] text-white hover:bg-[#004488] shadow-md' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}`}
                >
                   <Send size={16} />
@@ -211,6 +240,7 @@ const ChatBar: React.FC = () => {
    const [activeChatUser, setActiveChatUser] = useState<User | null>(null);
    const [friends, setFriends] = useState<User[]>([]);
    const [onlineUserIds, setOnlineUserIds] = useState<number[]>([]);
+   const [friendSearch, setFriendSearch] = useState('');
    const [bottomOffset, setBottomOffset] = useState(0); // Base is 0 for the sticky bar
    const chatListRef = useRef<HTMLDivElement>(null);
    const chatTriggerRef = useRef<HTMLDivElement>(null);
@@ -280,6 +310,10 @@ const ChatBar: React.FC = () => {
    if (!user) return null;
 
    const onlineFriends = friends.filter(f => onlineUserIds.includes(f.id));
+   // Conectados primero, y filtrados por el buscador
+   const visibleFriends = friends
+      .filter(f => `${f.name} ${f.lastName || ''}`.toLowerCase().includes(friendSearch.trim().toLowerCase()))
+      .sort((a, b) => Number(onlineUserIds.includes(b.id)) - Number(onlineUserIds.includes(a.id)));
 
    return (
       <>
@@ -328,8 +362,8 @@ const ChatBar: React.FC = () => {
                   </div>
                </div>
                <div className="overflow-y-auto p-1 flex-1 h-[300px]">
-                  <input type="text" placeholder="Buscar amigo" className="w-full text-[11px] p-1 bg-[var(--input-bg)] text-[var(--input-text)] border border-[var(--border-color)] rounded-[2px] mb-2 focus:outline-none transition-colors" />
-                  {friends.length > 0 ? friends.map(friend => {
+                  <input type="text" placeholder="Buscar amigo" value={friendSearch} onChange={e => setFriendSearch(e.target.value)} className="w-full text-[11px] p-1 bg-[var(--input-bg)] text-[var(--input-text)] border border-[var(--border-color)] rounded-[2px] mb-2 focus:outline-none transition-colors" />
+                  {visibleFriends.length > 0 ? visibleFriends.map(friend => {
                      const isOnline = onlineUserIds.includes(friend.id);
                      return (
                         <div
@@ -362,6 +396,7 @@ const ChatBar: React.FC = () => {
                currentUser={user}
                onClose={() => setActiveChatUser(null)}
                bottomOffset={bottomOffset + 30}
+               isOnline={onlineUserIds.includes(activeChatUser.id)}
             />
          )}
       </>

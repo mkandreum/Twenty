@@ -25,30 +25,33 @@ export const generateInvitation = async (req: AuthRequest, res: Response): Promi
             return;
         }
 
-        // Generate unique code
-        const code = crypto.randomBytes(4).toString('hex').toUpperCase();
+        const inviteEmail = typeof email === 'string' ? email.trim() : '';
+        if (inviteEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteEmail)) {
+            res.status(400).json({ error: 'El email no es válido' });
+            return;
+        }
 
-        // Create invitation and decrement count
-        const [invitation] = await prisma.$transaction([
-            prisma.invitation.create({
-                data: {
-                    code,
-                    inviterId: userId
-                }
-            }),
-            prisma.user.update({
-                where: { id: userId },
-                data: {
-                    invitationsCount: {
-                        decrement: 1
-                    }
-                }
-            })
-        ]);
+        // Generate unique code
+        const code = crypto.randomBytes(5).toString('hex').toUpperCase();
+
+        // Descontar solo si quedan (evita quedarse en negativo con dos clics a la vez)
+        const invitation = await prisma.$transaction(async (tx) => {
+            const updated = await tx.user.updateMany({
+                where: { id: userId, invitationsCount: { gt: 0 } },
+                data: { invitationsCount: { decrement: 1 } }
+            });
+            if (updated.count === 0) return null;
+            return tx.invitation.create({ data: { code, inviterId: userId } });
+        });
+
+        if (!invitation) {
+            res.status(400).json({ error: 'No tienes invitaciones disponibles' });
+            return;
+        }
 
         let emailSent = false;
-        if (email && email.trim()) {
-            const result = await sendInvitationEmail(email, user.name, code);
+        if (inviteEmail) {
+            const result = await sendInvitationEmail(inviteEmail, user.name, code);
             emailSent = result.success;
         }
 

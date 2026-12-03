@@ -1,60 +1,53 @@
 # Stage 1: Build Frontend
-FROM node:18-alpine as frontend-build
+FROM node:22-alpine AS frontend-build
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
-RUN npm install
+RUN npm ci
 COPY frontend/ .
-# We need to set VITE_API_URL to relative loop for unified deploy or empty to use same host
-# Since we proxy /api in production via the same express server, we can use /api relative
+# El frontend lo sirve el mismo servidor Express, así que la API va en /api
 ENV VITE_API_URL=/api
 RUN npm run build
 
 # Stage 2: Build Backend
-FROM node:18-alpine as backend-build
+FROM node:22-slim AS backend-build
 WORKDIR /app/backend
-RUN apk add --no-cache openssl libc6-compat
+RUN apt-get update -y && apt-get install -y openssl && rm -rf /var/lib/apt/lists/*
 COPY backend/package*.json ./
-RUN npm install
+RUN npm ci
 COPY backend/ .
-# Generate prisma client
 RUN npx prisma generate
 RUN npm run build
 
 # Stage 3: Production Runner
-FROM node:18-slim
+FROM node:22-slim
 WORKDIR /app
 
-# Install openssl and other dependencies needed by Prisma
+# openssl lo necesita Prisma
 RUN apt-get update -y && apt-get install -y openssl && rm -rf /var/lib/apt/lists/*
 
-# Install production dependencies for backend
+# Dependencias de producción del backend
 COPY backend/package*.json ./
-RUN npm install --production
+RUN npm ci --omit=dev
 
-# Copy prisma schema
+# Esquema y migraciones de Prisma
 COPY --from=backend-build /app/backend/prisma ./prisma
-
-# Generate prisma client in production environment
 RUN npx prisma generate
 
-# Copy built backend code
+# Backend compilado y frontend en /public
 COPY --from=backend-build /app/backend/dist ./dist
-# Copy built frontend code to public folder
 COPY --from=frontend-build /app/frontend/dist ./public
 
-# Copy uploads and data folder structure
 RUN mkdir -p uploads data
 
-# Expose port
 EXPOSE 5000
 
-# Environment variables
 ENV NODE_ENV=production
 ENV PORT=5000
 
-# Copy startup script
 COPY start.sh ./
 RUN chmod +x start.sh
 
-# Start command
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+    CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||5000)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
 CMD ["./start.sh"]

@@ -3,7 +3,7 @@ import { Mail, Edit3, User as UserIcon, MapPin, Briefcase, Heart, Camera, Flag, 
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { usePhotoModal } from '../contexts/PhotoModalContext';
-import api from '../api';
+import api, { apiError } from '../api';
 import { User, Post } from '../types';
 import CommentSection from './CommentSection';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -134,7 +134,7 @@ const Profile: React.FC = () => {
          showToast("Publicado correctamente", "success");
       } catch (error) {
          console.error("Error posting to wall:", error);
-         showToast("Error al publicar", "error");
+         showToast(apiError(error, "Error al publicar"), "error");
       }
    };
 
@@ -276,13 +276,15 @@ const Profile: React.FC = () => {
             headers: { 'Content-Type': 'multipart/form-data' }
          });
 
-         updateUser(response.data.user);
-         setProfileUser(response.data.user);
+         // La respuesta solo trae id/nombre/avatar: se mezcla para no perder el resto de datos
+         const newAvatar = response.data.user.avatar;
+         updateUser({ ...user!, avatar: newAvatar });
+         setProfileUser((prev: any) => (prev ? { ...prev, avatar: newAvatar } : prev));
          setImageToCrop(null);
          showToast("Foto de perfil actualizada", "success");
       } catch (error) {
          console.error("Error uploading avatar:", error);
-         showToast("Error al subir la foto", "error");
+         showToast(apiError(error, "Error al subir la foto"), "error");
       } finally {
          setIsUploading(false);
       }

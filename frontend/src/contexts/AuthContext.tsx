@@ -18,7 +18,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const [user, setUser] = useState<User | null>(null);
     const [token, setToken] = useState<string | null>(localStorage.getItem('token'));
     const [isLoading, setIsLoading] = useState(true);
-    const timeoutRef = React.useRef<NodeJS.Timeout | null>(null);
+    const timeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const resetTimeout = () => {
         if (timeoutRef.current) clearTimeout(timeoutRef.current);
@@ -51,7 +51,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                     // Verify token and get user data
                     const response = await api.get('/auth/me');
                     setUser(response.data.user);
-                    setToken(storedToken);
+                    // El servidor devuelve un token renovado: la sesión se alarga al usar la app
+                    const freshToken = response.data.token || storedToken;
+                    localStorage.setItem('token', freshToken);
+                    setToken(freshToken);
                 } catch (error) {
                     console.error('Failed to restore session:', error);
                     localStorage.removeItem('token');
@@ -64,6 +67,23 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
         initAuth();
     }, []);
+
+    // Renovar el token una vez al día si la app se queda abierta (PWA)
+    useEffect(() => {
+        if (!user) return;
+        const interval = setInterval(async () => {
+            try {
+                const response = await api.get('/auth/me');
+                if (response.data.token) {
+                    localStorage.setItem('token', response.data.token);
+                    setToken(response.data.token);
+                }
+            } catch {
+                // un 401 ya lo gestiona el interceptor de api.ts
+            }
+        }, 24 * 60 * 60 * 1000);
+        return () => clearInterval(interval);
+    }, [user?.id]);
 
     const login = (newToken: string, newUser: User) => {
         localStorage.setItem('token', newToken);

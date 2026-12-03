@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   app:
     build: .
@@ -11,11 +9,13 @@ services:
       - twenty_data:/app/data
     environment:
       - DATABASE_URL=file:/app/data/dev.db
-      - JWT_SECRET=${JWT_SECRET:-supersecretkey}
+      # Obligatorio: clave larga y aleatoria (openssl rand -hex 32)
+      - JWT_SECRET=${JWT_SECRET:?Define JWT_SECRET}
+      # Opcional: código maestro de invitación (si no se define, solo valen las invitaciones)
+      - MASTER_INVITE_CODE=${MASTER_INVITE_CODE:-}
       - PORT=5000
       - NODE_ENV=production
       - FRONTEND_URL=https://twentty.net
-      - VITE_SOCKET_URL=https://twentty.net
       - SMTP_HOST=smtp.gmail.com
       - SMTP_PORT=587
       - SMTP_USER=${SMTP_USER}
@@ -26,4 +26,3 @@ volumes:
   twenty_uploads:
   twenty_data:
 
-    # Removed separate frontend service as it is now served by app

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Flag, Users, FileText, PlusCircle } from 'lucide-react';
-import api from '../api';
+import api, { apiError } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { Link } from 'react-router-dom';
 
@@ -49,7 +49,7 @@ const Pages: React.FC = () => {
             setImage(null);
         } catch (error) {
             console.error('Error creating page:', error);
-            alert('Error al crear la página');
+            alert(apiError(error, 'Error al crear la página'));
         }
     };
 

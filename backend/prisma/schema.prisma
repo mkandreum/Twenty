@@ -80,8 +80,8 @@ model Invitation {
   usedById  Int?     @unique
   createdAt DateTime @default(now())
 
-  inviter   User     @relation("InvitationCreator", fields: [inviterId], references: [id])
-  usedBy    User?    @relation("InvitationUser", fields: [usedById], references: [id])
+  inviter   User     @relation("InvitationCreator", fields: [inviterId], references: [id], onDelete: Cascade)
+  usedBy    User?    @relation("InvitationUser", fields: [usedById], references: [id], onDelete: SetNull)
 
   @@map("invitations")
 }
@@ -98,6 +98,7 @@ model Visit {
   @@map("visits")
   @@index([targetId])
   @@index([visitorId])
+  @@index([visitorId, targetId, createdAt])
 }
 
 model Event {
@@ -148,6 +149,7 @@ model Post {
   @@map("posts")
   @@index([userId])
   @@index([createdAt])
+  @@index([image])
 }
 
 model Comment {
@@ -205,6 +207,8 @@ model Message {
   @@index([senderId])
   @@index([receiverId])
   @@index([createdAt])
+  @@index([senderId, receiverId])
+  @@index([receiverId, read])
 }
 
 model Photo {
@@ -222,6 +226,7 @@ model Photo {
 
   @@map("photos")
   @@index([userId])
+  @@index([url])
 }
 
 model PhotoTag {
@@ -248,7 +253,7 @@ model Page {
   creatorId     Int
   createdAt     DateTime       @default(now())
 
-  creator       User           @relation("PageCreator", fields: [creatorId], references: [id])
+  creator       User           @relation("PageCreator", fields: [creatorId], references: [id], onDelete: Cascade)
   followers     PageFollower[]
   posts         PagePost[]
 
@@ -298,6 +303,7 @@ model Notification {
   @@index([userId])
   @@index([read])
   @@index([createdAt])
+  @@index([userId, read])
 }
 
 model Like {

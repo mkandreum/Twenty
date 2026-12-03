@@ -1,12 +1,22 @@
 import { Response } from 'express';
 import { prisma } from '../index';
 import { AuthRequest } from '../middleware/auth';
+import { cleanText, toId } from '../utils';
 
 // Create a new event
 export const createEvent = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
         const creatorId = req.userId!;
-        const { title, description, location, date, image } = req.body;
+        const title = cleanText(req.body.title, 120);
+        const description = cleanText(req.body.description, 2000) || null;
+        const location = cleanText(req.body.location, 200) || null;
+        const date = new Date(req.body.date);
+        const image = req.file ? `/uploads/${req.file.filename}` : null;
+
+        if (!title || isNaN(date.getTime())) {
+            res.status(400).json({ error: 'Título y fecha válidos son obligatorios' });
+            return;
+        }
 
         const event = await prisma.event.create({
             data: {
@@ -14,7 +24,7 @@ export const createEvent = async (req: AuthRequest, res: Response): Promise<void
                 title,
                 description,
                 location,
-                date: new Date(date),
+                date,
                 image
             }
         });
@@ -39,6 +49,7 @@ export const createEvent = async (req: AuthRequest, res: Response): Promise<void
 export const getEvents = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
         const events = await prisma.event.findMany({
+            where: { date: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } }, // solo próximos
             include: {
                 _count: {
                     select: { attendees: true }
@@ -62,8 +73,12 @@ export const getEvents = async (req: AuthRequest, res: Response): Promise<void> 
 export const joinEvent = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
         const userId = req.userId!;
-        const eventId = parseInt(req.params.id as string);
-        const { status } = req.body; // going, interested
+        const eventId = toId(req.params.id);
+        const status = ['going', 'interested'].includes(req.body.status) ? req.body.status : 'interested';
+        if (!eventId) {
+            res.status(400).json({ error: 'Invalid event id' });
+            return;
+        }
 
         const attendee = await prisma.eventAttendee.upsert({
             where: {

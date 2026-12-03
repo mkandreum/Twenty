@@ -1,11 +1,14 @@
 import { Response } from 'express';
 import { prisma } from '../index';
 import { AuthRequest } from '../middleware/auth';
+import { cleanText, cleanYoutubeUrl, toId } from '../utils';
 
 // Create a new page
 export const createPage = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const { name, description, category } = req.body;
+        const name = cleanText(req.body.name, 100);
+        const description = cleanText(req.body.description, 2000) || null;
+        const category = cleanText(req.body.category, 50) || null;
         const creatorId = req.userId!;
 
         if (!name) {
@@ -44,7 +47,8 @@ export const createPage = async (req: AuthRequest, res: Response): Promise<void>
 export const followPage = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
         const userId = req.userId!;
-        const pageId = parseInt(req.params.id as string);
+        const pageId = toId(req.params.id);
+        if (!pageId) { res.status(400).json({ error: 'Invalid page id' }); return; }
 
         const follow = await prisma.pageFollower.upsert({
             where: {
@@ -68,12 +72,11 @@ export const followPage = async (req: AuthRequest, res: Response): Promise<void>
 export const unfollowPage = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
         const userId = req.userId!;
-        const pageId = parseInt(req.params.id as string);
+        const pageId = toId(req.params.id);
+        if (!pageId) { res.status(400).json({ error: 'Invalid page id' }); return; }
 
-        await prisma.pageFollower.delete({
-            where: {
-                pageId_userId: { pageId, userId }
-            }
+        await prisma.pageFollower.deleteMany({
+            where: { pageId, userId }
         });
 
         res.json({ message: 'Unfollowed page' });
@@ -103,13 +106,15 @@ export const getPages = async (req: AuthRequest, res: Response): Promise<void> =
 // Get single page with posts
 export const getPageDetails = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const pageId = parseInt(req.params.id as string);
+        const pageId = toId(req.params.id);
+        if (!pageId) { res.status(400).json({ error: 'Invalid page id' }); return; }
 
         const page = await prisma.page.findUnique({
             where: { id: pageId },
             include: {
                 posts: {
-                    orderBy: { createdAt: 'desc' }
+                    orderBy: { createdAt: 'desc' },
+                    take: 50
                 },
                 _count: {
                     select: { followers: true }
@@ -142,8 +147,18 @@ export const getPageDetails = async (req: AuthRequest, res: Response): Promise<v
 // Create a post for a page (only creator)
 export const createPagePost = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const pageId = parseInt(req.params.id as string);
-        const { content, videoUrl } = req.body;
+        const pageId = toId(req.params.id);
+        if (!pageId) { res.status(400).json({ error: 'Invalid page id' }); return; }
+        const content = cleanText(req.body.content, 5000);
+        const videoUrl = cleanYoutubeUrl(req.body.videoUrl);
+        if (req.body.videoUrl && !videoUrl) {
+            res.status(400).json({ error: 'Solo se admiten enlaces de YouTube' });
+            return;
+        }
+        if (!content && !videoUrl && !req.file) {
+            res.status(400).json({ error: 'La publicación está vacía' });
+            return;
+        }
         const userId = req.userId!;
 
         const page = await prisma.page.findUnique({

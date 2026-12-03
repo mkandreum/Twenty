@@ -24,23 +24,19 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 ? apiUrl.replace('/api', '')
                 : (import.meta.env.MODE === 'production' ? window.location.origin : 'http://localhost:5000');
 
-            console.log('🔌 Connecting to socket at:', socketUrl);
-
             const newSocket = io(socketUrl, {
-                auth: { token: localStorage.getItem('token') },
+                // Función: en cada reconexión se lee el token actual (puede haberse renovado)
+                auth: (cb) => cb({ token: localStorage.getItem('token') }),
                 withCredentials: true,
                 transports: ['websocket', 'polling'],
                 path: '/socket.io'
             });
 
             newSocket.on('connect', () => {
-                console.log('✅ Connected to socket server');
                 setIsConnected(true);
-                newSocket.emit('authenticate', user.id);
             });
 
             newSocket.on('disconnect', () => {
-                console.log('❌ Disconnected from socket server');
                 setIsConnected(false);
             });
 

@@ -1,14 +1,21 @@
 import { Response } from 'express';
 import { prisma, io } from '../index';
 import { AuthRequest } from '../middleware/auth';
+import { toId } from '../utils';
 
 // Send friend request
 export const sendFriendRequest = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const { friendId } = req.body;
+        const friendId = toId(req.body.friendId);
 
         if (!friendId) {
             res.status(400).json({ error: 'Friend ID is required' });
+            return;
+        }
+
+        const target = await prisma.user.findUnique({ where: { id: friendId }, select: { id: true } });
+        if (!target) {
+            res.status(404).json({ error: 'User not found' });
             return;
         }
 
@@ -27,7 +34,10 @@ export const sendFriendRequest = async (req: AuthRequest, res: Response): Promis
             }
         });
 
-        if (existing) {
+        // Una solicitud rechazada ya no bloquea para siempre: se borra y se puede volver a pedir
+        if (existing && existing.status === 'rejected') {
+            await prisma.friendship.delete({ where: { id: existing.id } });
+        } else if (existing) {
             res.status(409).json({ error: 'Friend request already exists or you are already friends' });
             return;
         }
@@ -83,7 +93,8 @@ export const sendFriendRequest = async (req: AuthRequest, res: Response): Promis
 // Accept friend request
 export const acceptFriendRequest = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const friendshipId = parseInt(req.params.id as string);
+        const friendshipId = toId(req.params.id);
+        if (!friendshipId) { res.status(400).json({ error: 'Invalid id' }); return; }
 
         const friendship = await prisma.friendship.findUnique({
             where: { id: friendshipId },
@@ -133,11 +144,17 @@ export const acceptFriendRequest = async (req: AuthRequest, res: Response): Prom
             }
         });
 
+        // La notificación de la solicitud ya está resuelta
+        await prisma.notification.updateMany({
+            where: { userId: req.userId!, type: 'friendship', relatedId: friendshipId },
+            data: { read: true }
+        });
+
         // Create notification for the requester
         const notification = await prisma.notification.create({
             data: {
                 userId: friendship.userId,
-                type: 'friendship',
+                type: 'friendship_accepted',
                 content: `${updatedFriendship.friend.name} ha aceptado tu solicitud de amistad`,
                 relatedId: friendshipId,
                 relatedUserId: req.userId!
@@ -160,7 +177,8 @@ export const acceptFriendRequest = async (req: AuthRequest, res: Response): Prom
 // Reject friend request
 export const rejectFriendRequest = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const friendshipId = parseInt(req.params.id as string);
+        const friendshipId = toId(req.params.id);
+        if (!friendshipId) { res.status(400).json({ error: 'Invalid id' }); return; }
 
         const friendship = await prisma.friendship.findUnique({
             where: { id: friendshipId }
@@ -272,7 +290,8 @@ export const getFriends = async (req: AuthRequest, res: Response): Promise<void>
 // Remove friend
 export const removeFriend = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const friendshipId = parseInt(req.params.id as string);
+        const friendshipId = toId(req.params.id);
+        if (!friendshipId) { res.status(400).json({ error: 'Invalid id' }); return; }
 
         const friendship = await prisma.friendship.findUnique({
             where: { id: friendshipId }
@@ -309,7 +328,8 @@ export const removeFriend = async (req: AuthRequest, res: Response): Promise<voi
 // Check friendship status
 export const checkFriendshipStatus = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const targetUserId = parseInt(req.params.userId as string);
+        const targetUserId = toId(req.params.userId);
+        if (!targetUserId) { res.status(400).json({ error: 'Invalid user id' }); return; }
 
         if (targetUserId === req.userId) {
             res.json({ status: 'self' });

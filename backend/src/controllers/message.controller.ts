@@ -1,61 +1,47 @@
 import { Response } from 'express';
 import { prisma } from '../index';
 import { AuthRequest } from '../middleware/auth';
+import { toId } from '../utils';
+import { canMessage, MAX_MESSAGE_LENGTH } from '../socket';
 
-// Get all conversations (list of users with whom the current user has exchanged messages)
+// Get all conversations (último mensaje con cada persona + no leídos).
+// Antes se cargaba el historial entero del usuario en memoria en cada petición.
 export const getConversations = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const messages = await prisma.message.findMany({
-            where: {
-                OR: [
-                    { senderId: req.userId! },
-                    { receiverId: req.userId! }
-                ]
-            },
-            include: {
-                sender: {
-                    select: {
-                        id: true,
-                        name: true,
-                        avatar: true
-                    }
-                },
-                receiver: {
-                    select: {
-                        id: true,
-                        name: true,
-                        avatar: true
-                    }
-                }
-            },
-            orderBy: {
-                createdAt: 'desc'
-            }
+        const me = req.userId!;
+
+        const lastIds = await prisma.$queryRaw<{ lastId: number | bigint }[]>`
+            SELECT MAX(id) AS lastId
+            FROM messages
+            WHERE senderId = ${me} OR receiverId = ${me}
+            GROUP BY CASE WHEN senderId = ${me} THEN receiverId ELSE senderId END
+            ORDER BY lastId DESC
+            LIMIT 100`;
+
+        const userSelect = { select: { id: true, name: true, avatar: true } };
+        const [lastMessages, unread] = await Promise.all([
+            prisma.message.findMany({
+                where: { id: { in: lastIds.map(r => Number(r.lastId)) } },
+                include: { sender: userSelect, receiver: userSelect },
+                orderBy: { createdAt: 'desc' }
+            }),
+            prisma.message.groupBy({
+                by: ['senderId'],
+                where: { receiverId: me, read: false },
+                _count: { _all: true }
+            })
+        ]);
+
+        const unreadBySender = new Map(unread.map(u => [u.senderId, u._count._all]));
+
+        const conversations = lastMessages.map(msg => {
+            const partnerId = msg.senderId === me ? msg.receiverId : msg.senderId;
+            return {
+                user: msg.senderId === me ? msg.receiver : msg.sender,
+                lastMessage: msg,
+                unreadCount: unreadBySender.get(partnerId) || 0
+            };
         });
-
-        // Group by conversation partner
-        const conversationMap = new Map();
-
-        messages.forEach(msg => {
-            const partnerId = msg.senderId === req.userId ? msg.receiverId : msg.senderId;
-            const partner = msg.senderId === req.userId ? msg.receiver : msg.sender;
-
-            if (!conversationMap.has(partnerId)) {
-                conversationMap.set(partnerId, {
-                    user: partner,
-                    lastMessage: msg,
-                    unreadCount: 0
-                });
-            }
-
-            // Count unread messages from this partner
-            if (msg.receiverId === req.userId && !msg.read) {
-                const conv = conversationMap.get(partnerId);
-                conv.unreadCount++;
-            }
-        });
-
-        const conversations = Array.from(conversationMap.values());
 
         res.json({ conversations });
     } catch (error) {
@@ -67,7 +53,11 @@ export const getConversations = async (req: AuthRequest, res: Response): Promise
 // Get messages with a specific user
 export const getMessages = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const otherUserId = parseInt(req.params.userId as string);
+        const otherUserId = toId(req.params.userId);
+        if (!otherUserId) {
+            res.status(400).json({ error: 'Invalid user id' });
+            return;
+        }
 
         const messages = await prisma.message.findMany({
             where: {
@@ -93,9 +83,11 @@ export const getMessages = async (req: AuthRequest, res: Response): Promise<void
                 }
             },
             orderBy: {
-                createdAt: 'asc'
-            }
+                createdAt: 'desc'
+            },
+            take: 200 // últimos 200 mensajes
         });
+        messages.reverse();
 
         // Mark messages as read
         await prisma.message.updateMany({
@@ -119,15 +111,26 @@ export const getMessages = async (req: AuthRequest, res: Response): Promise<void
 // Send message
 export const sendMessage = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const { receiverId, content } = req.body;
+        const receiverId = toId(req.body.receiverId);
+        const content = typeof req.body.content === 'string' ? req.body.content.trim() : '';
 
-        if (!receiverId || !content || !content.trim()) {
+        if (!receiverId || !content) {
             res.status(400).json({ error: 'Receiver ID and content are required' });
             return;
         }
 
         if (receiverId === req.userId) {
             res.status(400).json({ error: 'You cannot send a message to yourself' });
+            return;
+        }
+
+        if (content.length > MAX_MESSAGE_LENGTH) {
+            res.status(400).json({ error: 'Mensaje demasiado largo' });
+            return;
+        }
+
+        if (!(await canMessage(req.userId!, receiverId))) {
+            res.status(403).json({ error: 'Solo puedes escribir a tus amigos' });
             return;
         }
 
@@ -179,7 +182,11 @@ export const sendMessage = async (req: AuthRequest, res: Response): Promise<void
 // Mark message as read
 export const markAsRead = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const messageId = parseInt(req.params.id as string);
+        const messageId = toId(req.params.id);
+        if (!messageId) {
+            res.status(400).json({ error: 'Invalid message id' });
+            return;
+        }
 
         const message = await prisma.message.findUnique({
             where: { id: messageId }

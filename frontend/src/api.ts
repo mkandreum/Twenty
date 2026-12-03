@@ -39,4 +39,10 @@ api.interceptors.response.use(
     }
 );
 
+/** Mensaje de error del servidor, o uno por defecto. */
+export const apiError = (error: any, fallback: string): string => {
+    const msg = error?.response?.data?.error;
+    return typeof msg === 'string' && msg.trim() ? msg : fallback;
+};
+
 export default api;

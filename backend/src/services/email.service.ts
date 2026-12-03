@@ -26,7 +26,12 @@ transporter.verify((error, success) => {
     }
 });
 
-export const sendInvitationEmail = async (to: string, inviterName: string, inviteCode: string): Promise<{ success: boolean; error?: any }> => {
+const escapeHtml = (value: string) =>
+    value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+
+export const sendInvitationEmail = async (to: string, rawInviterName: string, inviteCode: string): Promise<{ success: boolean; error?: any }> => {
+    // El nombre lo escribe el usuario: se escapa para que no pueda meter HTML/enlaces en el correo
+    const inviterName = escapeHtml(rawInviterName.replace(/[\r\n]/g, ' ').slice(0, 60));
     const mailOptions = {
         from: {
             name: "Twentty",

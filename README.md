@@ -37,15 +37,32 @@ Twenty es una aplicación web funcional desarrollada y desplegada en producción
 ```bash
 git clone https://github.com/mkandreum/Twenty.git
 cd Twenty
-cp .env.example .env
-docker-compose up -d
+export JWT_SECRET=$(openssl rand -hex 32)   # obligatorio
+docker compose up -d
 ```
+
+### Variables de entorno
+
+| Variable | Obligatoria | Para qué |
+|----------|-------------|----------|
+| `JWT_SECRET` | Sí | Firma de las sesiones. Valor largo y aleatorio; el servidor no arranca con una clave vacía o de ejemplo. |
+| `MASTER_INVITE_CODE` | No | Código de invitación maestro. Si no se define, solo valen las invitaciones generadas por usuarios. |
+| `FRONTEND_URL` | Sí | URL pública (CORS y enlaces de los emails). |
+| `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | No | Envío de invitaciones y recuperación de contraseña. |
+
+### Base de datos
+
+SQLite en el volumen `twenty_data`. Al arrancar, `start.sh` guarda una copia en `data/backups/` (las 10 últimas) y aplica las migraciones de `backend/prisma/migrations` con `prisma migrate deploy`, sin pérdida de datos.
+
+Para cambiar el esquema: editar `schema.prisma` y crear la migración con `npx prisma migrate dev --name descripcion`.
 
 ### Desarrollo local
 
 ```bash
-npm install
-npm run dev
+cd backend && cp .env.example .env   # y rellena JWT_SECRET
+npm install && npx prisma migrate deploy && npm run dev
+# en otra terminal
+cd frontend && npm install && npm run dev
 ```
 
 ## 🏢 Xyon Platforms

@@ -26,7 +26,8 @@ export const authenticateToken = (
 
         jwt.verify(token, secret, (err, decoded) => {
             if (err) {
-                res.status(403).json({ error: 'Invalid or expired token' });
+                // 401 (no 403) para que el frontend sepa que tiene que volver a iniciar sesión
+                res.status(401).json({ error: 'Invalid or expired token' });
                 return;
             }
 

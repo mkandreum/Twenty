@@ -8,4 +8,4 @@ uploads/*
 .DS_Store
 dev.db
 dev.db-journal
-prisma/migrations
+public

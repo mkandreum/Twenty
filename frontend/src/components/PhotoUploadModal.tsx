@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Tag, Send, Image as ImageIcon, Search } from 'lucide-react';
-import api from '../api';
+import api, { apiError } from '../api';
 import { useToast } from '../contexts/ToastContext';
 
 interface PhotoUploadModalProps {
@@ -63,7 +63,7 @@ const PhotoUploadModal: React.FC<PhotoUploadModalProps> = ({ file, onClose, onSu
          onClose();
       } catch (error) {
          console.error(error);
-         showToast('Error al subir la foto', 'error');
+         showToast(apiError(error, 'Error al subir la foto'), 'error');
       } finally {
          setIsSubmitting(false);
       }

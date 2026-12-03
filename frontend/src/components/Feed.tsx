@@ -6,10 +6,14 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { useSocket } from '../contexts/SocketContext';
-import api from '../api';
+import api, { apiError } from '../api';
 import { Post } from '../types';
 import CommentSection from './CommentSection';
 import { usePhotoModal } from '../contexts/PhotoModalContext';
+
+// Solo las solicitudes llevan botones Aceptar/Rechazar (no los avisos de "ha aceptado",
+// que en notificaciones antiguas también tenían el tipo 'friendship')
+const isFriendRequest = (notif: any) => notif.type === 'friendship' && !/aceptado/i.test(notif.content || '');
 
 const Feed: React.FC = () => {
    const { user, updateUser } = useAuth();
@@ -151,7 +155,7 @@ const Feed: React.FC = () => {
 
       } catch (error) {
          console.error("Error updating status:", error);
-         showToast("Error al actualizar el estado", "error");
+         showToast(apiError(error, "Error al actualizar el estado"), "error");
       } finally {
          setIsSubmitting(false);
       }
@@ -367,7 +371,7 @@ const Feed: React.FC = () => {
                         <div
                            className="flex items-center gap-2 group cursor-pointer hover:bg-[var(--border-soft)] p-1.5 rounded-sm transition-colors border-l-2 border-[#59B200] bg-[var(--card-bg)] shadow-sm"
                            onClick={() => {
-                              if (notif.type === 'friendship') return; // Handled below
+                              if (isFriendRequest(notif)) return; // Handled below
                               handleNotificationClick(notif);
                            }}
                         >
@@ -376,7 +380,7 @@ const Feed: React.FC = () => {
                               {['tag_photo', 'tag_post'].includes(notif.type) && <Tag size={16} />}
                               {['photo_post', 'video_post', 'status_post'].includes(notif.type) && <Bell size={16} />}
                               {notif.type === 'message' && <Mail size={16} />}
-                              {notif.type === 'friendship' && <UserPlus size={16} />}
+                              {['friendship', 'friendship_accepted'].includes(notif.type) && <UserPlus size={16} />}
                            </div>
                            <div className="flex flex-col flex-1">
                               <span className="text-[14px] md:text-[16px] font-bold text-[#59B200] group-hover:underline leading-tight">
@@ -389,7 +393,7 @@ const Feed: React.FC = () => {
                         </div>
 
                         {/* Quick actions for Friendships remains expanded */}
-                        {notif.type === 'friendship' && (
+                        {isFriendRequest(notif) && (
                            <div className="ml-8 flex flex-col gap-2 mt-1 mb-2">
                               <div className="bg-[var(--bg-color)] border border-[var(--border-color)] p-2 rounded-[4px] flex flex-col gap-2 shadow-sm transition-colors duration-200">
                                  <div className="flex gap-2">

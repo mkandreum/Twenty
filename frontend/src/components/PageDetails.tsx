@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { Flag, Users, FileText, ChevronLeft, Youtube, Image as ImageIcon } from 'lucide-react';
-import api from '../api';
+import api, { apiError } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import CommentSection from './CommentSection';
 
@@ -68,7 +68,7 @@ const PageDetails: React.FC = () => {
             fetchPageDetails();
         } catch (error) {
             console.error('Error creating page post:', error);
-            alert('Solo el creador puede publicar');
+            alert(apiError(error, 'No se pudo publicar'));
         }
     };
 

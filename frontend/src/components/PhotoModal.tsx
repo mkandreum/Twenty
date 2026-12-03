@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Tag, MessageSquare, ThumbsUp, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import api from '../api';
+import api, { apiError } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { usePhotoModal } from '../contexts/PhotoModalContext';
 import CommentSection from './CommentSection';
@@ -78,7 +78,7 @@ const PhotoModal: React.FC = () => {
             setIsTagging(false);
         } catch (e) {
             console.error(e);
-            alert('Error al etiquetar');
+            alert(apiError(e, 'Error al etiquetar'));
         }
     };
 

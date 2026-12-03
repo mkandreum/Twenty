@@ -1,13 +1,14 @@
 import { Request, Response } from 'express';
 import { prisma } from '../index';
 import { AuthRequest } from '../middleware/auth';
+import { canViewUserContent } from '../middleware/privacy';
+import { deleteUploadedFile } from '../middleware/upload';
+import { cleanText, cleanYoutubeUrl, pagination, toId } from '../utils';
 
 // Get feed (posts from friends and own posts)
 export const getFeed = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const page = parseInt(req.query.page as string) || 1;
-        const limit = parseInt(req.query.limit as string) || 20;
-        const skip = (page - 1) * limit;
+        const { page, limit, skip } = pagination(req.query);
 
         // Get user's friends
         const friendships = await prisma.friendship.findMany({
@@ -103,18 +104,25 @@ export const getFeed = async (req: AuthRequest, res: Response): Promise<void> =>
 // Create post
 export const createPost = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const { content, type, videoUrl } = req.body;
+        const content = cleanText(req.body.content, 5000);
+        const rawVideo = req.body.videoUrl;
+        const videoUrl = cleanYoutubeUrl(rawVideo);
+
+        if (rawVideo && !videoUrl) {
+            res.status(400).json({ error: 'Solo se admiten enlaces de YouTube' });
+            return;
+        }
 
         if (!content && !videoUrl && !req.file) {
             res.status(400).json({ error: 'Content, image or video is required' });
             return;
         }
 
-        const postType = type || (videoUrl ? 'video' : (req.file ? 'photo' : 'status'));
+        // El tipo se deduce del contenido (no se acepta uno arbitrario del cliente)
+        const postType = videoUrl ? 'video' : (req.file ? 'photo' : 'status');
         const imageUrl = req.file ? `/uploads/${req.file.filename}` : null;
 
-        // Basic HTML Sanitization
-        const sanitizedContent = (content || (videoUrl ? 'compartió un vídeo' : (req.file ? 'compartió una foto' : ''))).replace(/<[^>]*>?/gm, '').trim();
+        const sanitizedContent = content || (videoUrl ? 'compartió un vídeo' : (req.file ? 'compartió una foto' : ''));
 
         const post = await prisma.post.create({
             data: {
@@ -186,7 +194,8 @@ export const createPost = async (req: AuthRequest, res: Response): Promise<void>
 // Get single post
 export const getPost = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const postId = parseInt(req.params.id as string);
+        const postId = toId(req.params.id);
+        if (!postId) { res.status(400).json({ error: 'Invalid post id' }); return; }
 
         const post = await prisma.post.findUnique({
             where: { id: postId },
@@ -230,6 +239,12 @@ export const getPost = async (req: AuthRequest, res: Response): Promise<void> =>
             return;
         }
 
+        const access = await canViewUserContent(req.userId, post.userId);
+        if (!access.ok) {
+            res.status(access.status).json({ error: access.error });
+            return;
+        }
+
         res.json({
             post: {
                 ...post,
@@ -245,7 +260,8 @@ export const getPost = async (req: AuthRequest, res: Response): Promise<void> =>
 // Delete post
 export const deletePost = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const postId = parseInt(req.params.id as string);
+        const postId = toId(req.params.id);
+        if (!postId) { res.status(400).json({ error: 'Invalid post id' }); return; }
 
         const post = await prisma.post.findUnique({
             where: { id: postId }
@@ -261,7 +277,7 @@ export const deletePost = async (req: AuthRequest, res: Response): Promise<void>
             return;
         }
 
-        if (post.type === 'photo' && post.image) {
+        if (post.image) {
             await prisma.photo.deleteMany({
                 where: {
                     userId: req.userId!,
@@ -274,6 +290,13 @@ export const deletePost = async (req: AuthRequest, res: Response): Promise<void>
             where: { id: postId }
         });
 
+        // Borrar el archivo del disco si ya no lo usa nada más
+        if (post.image) {
+            const stillUsed = await prisma.post.count({ where: { image: post.image } })
+                + await prisma.photo.count({ where: { url: post.image } });
+            if (!stillUsed) await deleteUploadedFile(post.image);
+        }
+
         res.json({ message: 'Post deleted successfully' });
     } catch (error) {
         console.error('Delete post error:', error);
@@ -284,10 +307,9 @@ export const deletePost = async (req: AuthRequest, res: Response): Promise<void>
 // Get user posts
 export const getUserPosts = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const userId = parseInt(req.params.userId as string);
-        const page = parseInt(req.query.page as string) || 1;
-        const limit = parseInt(req.query.limit as string) || 20;
-        const skip = (page - 1) * limit;
+        const userId = toId(req.params.userId);
+        if (!userId) { res.status(400).json({ error: 'Invalid user id' }); return; }
+        const { page, limit, skip } = pagination(req.query);
 
         const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
 

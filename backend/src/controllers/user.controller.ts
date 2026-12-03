@@ -1,11 +1,17 @@
 import { Response } from 'express';
 import { prisma } from '../index';
 import { AuthRequest } from '../middleware/auth';
+import { deleteUploadedFile } from '../middleware/upload';
+import { cleanText, toId } from '../utils';
+
+const PRIVACY_VALUES = ['public', 'friends', 'private'];
+const optionalText = (value: unknown, max: number) => (value === undefined ? undefined : cleanText(value, max));
 
 // Get user profile
 export const getUserProfile = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const userId = parseInt(req.params.id as string);
+        const userId = toId(req.params.id);
+        if (!userId) { res.status(400).json({ error: 'Invalid user id' }); return; }
 
         const user = await prisma.user.findUnique({
             where: { id: userId },
@@ -50,7 +56,8 @@ export const getUserProfile = async (req: AuthRequest, res: Response): Promise<v
 // Update user profile
 export const updateUserProfile = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const userId = parseInt(req.params.id as string);
+        const userId = toId(req.params.id);
+        if (!userId) { res.status(400).json({ error: 'Invalid user id' }); return; }
 
         // Check if user can update this profile
         if (req.userId !== userId) {
@@ -58,7 +65,27 @@ export const updateUserProfile = async (req: AuthRequest, res: Response): Promis
             return;
         }
 
-        const { name, lastName, bio, status, gender, age, relationshipStatus, location, occupation, privacy } = req.body;
+        const name = optionalText(req.body.name, 50);
+        const lastName = optionalText(req.body.lastName, 80);
+        const bio = optionalText(req.body.bio, 1000);
+        const status = optionalText(req.body.status, 280);
+        const gender = optionalText(req.body.gender, 30);
+        const relationshipStatus = optionalText(req.body.relationshipStatus, 50);
+        const location = optionalText(req.body.location, 100);
+        const occupation = optionalText(req.body.occupation, 100);
+        const privacy = req.body.privacy;
+        const age = req.body.age === undefined || req.body.age === '' || req.body.age === null
+            ? undefined
+            : parseInt(req.body.age);
+
+        if (privacy !== undefined && !PRIVACY_VALUES.includes(privacy)) {
+            res.status(400).json({ error: 'Valor de privacidad no válido' });
+            return;
+        }
+        if (age !== undefined && (isNaN(age) || age < 13 || age > 120)) {
+            res.status(400).json({ error: 'Edad no válida' });
+            return;
+        }
 
         const updatedUser = await prisma.user.update({
             where: { id: userId },
@@ -68,7 +95,7 @@ export const updateUserProfile = async (req: AuthRequest, res: Response): Promis
                 ...(bio !== undefined && { bio }),
                 ...(status !== undefined && { status }),
                 ...(gender && { gender }),
-                ...(age && { age: parseInt(age) }),
+                ...(age !== undefined && { age }),
                 ...(relationshipStatus && { relationshipStatus }),
                 ...(location !== undefined && { location }),
                 ...(occupation !== undefined && { occupation }),
@@ -106,7 +133,8 @@ export const updateUserProfile = async (req: AuthRequest, res: Response): Promis
 // Upload user avatar
 export const uploadUserAvatar = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const userId = parseInt(req.params.id as string);
+        const userId = toId(req.params.id);
+        if (!userId) { res.status(400).json({ error: 'Invalid user id' }); return; }
 
         // Check if user can update this profile
         if (req.userId !== userId) {
@@ -120,6 +148,7 @@ export const uploadUserAvatar = async (req: AuthRequest, res: Response): Promise
         }
 
         const avatarUrl = `/uploads/${req.file.filename}`;
+        const previous = await prisma.user.findUnique({ where: { id: userId }, select: { avatar: true } });
 
         const updatedUser = await prisma.user.update({
             where: { id: userId },
@@ -130,6 +159,13 @@ export const uploadUserAvatar = async (req: AuthRequest, res: Response): Promise
                 avatar: true
             }
         });
+
+        // Borrar el avatar anterior si no se usa en la galería ni en el muro
+        if (previous?.avatar && previous.avatar !== avatarUrl) {
+            const stillUsed = await prisma.photo.count({ where: { url: previous.avatar } })
+                + await prisma.post.count({ where: { image: previous.avatar } });
+            if (!stillUsed) await deleteUploadedFile(previous.avatar);
+        }
 
         res.json({
             message: 'Avatar uploaded successfully',
@@ -168,10 +204,12 @@ export const searchUsers = async (req: AuthRequest, res: Response): Promise<void
             where.location = { contains: location as string };
         }
 
-        if (ageMin || ageMax) {
+        const min = parseInt(ageMin as string);
+        const max = parseInt(ageMax as string);
+        if (!isNaN(min) || !isNaN(max)) {
             where.age = {};
-            if (ageMin) where.age.gte = parseInt(ageMin as string);
-            if (ageMax) where.age.lte = parseInt(ageMax as string);
+            if (!isNaN(min)) where.age.gte = min;
+            if (!isNaN(max)) where.age.lte = max;
         }
 
         const users = await prisma.user.findMany({
@@ -199,7 +237,8 @@ export const searchUsers = async (req: AuthRequest, res: Response): Promise<void
 // Get user friends
 export const getUserFriends = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const userId = parseInt(req.params.id as string);
+        const userId = toId(req.params.id);
+        if (!userId) { res.status(400).json({ error: 'Invalid user id' }); return; }
 
         const friendships = await prisma.friendship.findMany({
             where: {
@@ -249,7 +288,8 @@ export const getUserFriends = async (req: AuthRequest, res: Response): Promise<v
 // Delete user account
 export const deleteUserAccount = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const userId = parseInt(req.params.id as string);
+        const userId = toId(req.params.id);
+        if (!userId) { res.status(400).json({ error: 'Invalid user id' }); return; }
 
         // Check if user can delete this account
         if (req.userId !== userId) {
@@ -257,9 +297,24 @@ export const deleteUserAccount = async (req: AuthRequest, res: Response): Promis
             return;
         }
 
-        await prisma.user.delete({
-            where: { id: userId }
-        });
+        // Archivos del usuario, para borrarlos del disco después
+        const [photos, posts, me] = await Promise.all([
+            prisma.photo.findMany({ where: { userId }, select: { url: true } }),
+            prisma.post.findMany({ where: { userId, image: { not: null } }, select: { image: true } }),
+            prisma.user.findUnique({ where: { id: userId }, select: { avatar: true } })
+        ]);
+
+        // Invitaciones y páginas no se borraban en cascada y hacían fallar el borrado
+        await prisma.$transaction([
+            prisma.invitation.updateMany({ where: { usedById: userId }, data: { usedById: null } }),
+            prisma.invitation.deleteMany({ where: { inviterId: userId } }),
+            prisma.page.deleteMany({ where: { creatorId: userId } }),
+            prisma.notification.deleteMany({ where: { relatedUserId: userId } }),
+            prisma.user.delete({ where: { id: userId } })
+        ]);
+
+        const files = new Set([...photos.map(p => p.url), ...posts.map(p => p.image), me?.avatar]);
+        for (const file of files) await deleteUploadedFile(file);
 
         res.json({ message: 'Account deleted successfully' });
     } catch (error) {

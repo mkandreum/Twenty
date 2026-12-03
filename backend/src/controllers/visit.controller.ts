@@ -1,15 +1,34 @@
 import { Response } from 'express';
 import { prisma } from '../index';
 import { AuthRequest } from '../middleware/auth';
+import { toId } from '../utils';
 
 // Track a visit
 export const trackVisit = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
         const visitorId = req.userId!;
-        const targetId = parseInt(req.params.id as string);
+        const targetId = toId(req.params.id);
+        if (!targetId) {
+            res.status(400).json({ error: 'Invalid user id' });
+            return;
+        }
 
         if (visitorId === targetId) {
             res.status(200).json({ message: 'Self visit' });
+            return;
+        }
+
+        // Una visita por persona cada 6 horas: recargar el perfil ya no infla el contador
+        const recent = await prisma.visit.findFirst({
+            where: {
+                visitorId,
+                targetId,
+                createdAt: { gte: new Date(Date.now() - 6 * 60 * 60 * 1000) }
+            },
+            select: { id: true }
+        });
+        if (recent) {
+            res.status(200).json({ message: 'Visit already counted' });
             return;
         }
 
