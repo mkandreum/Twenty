@@ -6,6 +6,9 @@ import { useAuth } from '../contexts/AuthContext';
 import { usePhotoModal } from '../contexts/PhotoModalContext';
 import CommentSection from './CommentSection';
 import { Photo } from '../types';
+import GlassIconButton from './GlassIconButton';
+import { LiquidChip } from './LiquidUI';
+import { darkGlass } from '../liquid';
 
 const PhotoModal: React.FC = () => {
     const { activePhoto, playlist, isOpen, closePhoto, openPhoto, updateActivePhoto } = usePhotoModal();
@@ -118,15 +121,6 @@ const PhotoModal: React.FC = () => {
 
             {/* Main Content */}
             <div className="flex-1 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden">
-                {/* Navigation Left */}
-                {playlist.length > 1 && (
-                    <div
-                        className="hidden md:flex w-[60px] items-center justify-center cursor-pointer hover:bg-black/20 text-white/30 hover:text-white transition-colors"
-                        onClick={goToPrev}
-                    >
-                        <ChevronLeft size={48} />
-                    </div>
-                )}
 
                 {/* Image Core */}
                 <div className="flex-1 bg-black flex flex-col items-center justify-center p-4 relative group">
@@ -138,8 +132,25 @@ const PhotoModal: React.FC = () => {
                             className={`max-w-full max-h-[50vh] md:max-h-[80vh] object-contain shadow-2xl ${isTagging ? 'cursor-crosshair' : ''}`}
                             alt="Selected"
                         />
+                        {/* Chips de cristal sobre la foto: me mola, comentarios y etiquetados */}
+                        <div key={activePhoto.id} className="absolute left-2 bottom-2 flex flex-wrap gap-1.5 max-w-[90%] pointer-events-none">
+                            <LiquidChip delay={150} glass={darkGlass} className="text-white text-[11px] font-bold">
+                                ♥ {activePhoto._count?.likes ?? 0}
+                            </LiquidChip>
+                            {activePhoto.photoTags?.slice(0, 3).map((tag: any, i: number) => (
+                                <LiquidChip key={tag.id} delay={230 + i * 80} glass={darkGlass} className="text-white text-[11px] font-bold">
+                                    🏷 {tag.user?.name}
+                                </LiquidChip>
+                            ))}
+                            {(activePhoto.photoTags?.length || 0) > 3 && (
+                                <LiquidChip delay={470} glass={darkGlass} className="text-white text-[11px] font-bold">
+                                    +{activePhoto.photoTags.length - 3}
+                                </LiquidChip>
+                            )}
+                        </div>
+
                         {/* Tags */}
-                        {activePhoto.photoTags?.map((tag: any) => (
+                        {activePhoto.photoTags?.filter((tag: any) => tag.x != null && tag.y != null).map((tag: any) => (
                             <div key={tag.id} className="absolute group/tag" style={{ left: `${tag.x}%`, top: `${tag.y}%` }}>
                                 <div className="w-4 h-4 mt-[-8px] ml-[-8px] border-2 border-white shadow-md bg-transparent rounded-sm opacity-0 group-hover:opacity-100 group-hover/tag:opacity-100 transition-opacity"></div>
                                 <div className="hidden group-hover/tag:block absolute top-full left-1/2 translate-x-[-50%] mt-1 bg-black/80 text-white text-[9px] px-1.5 py-0.5 rounded-[2px] whitespace-nowrap z-20">
@@ -169,12 +180,16 @@ const PhotoModal: React.FC = () => {
                         )}
                     </div>
 
-                    {/* Mobile Controls */}
+                    {/* Anterior / siguiente: botones de cristal encima de la foto */}
                     {playlist.length > 1 && (
-                        <div className="md:hidden flex gap-8 mt-4">
-                            <button onClick={goToPrev} className="text-white p-2 rounded-full border border-white/20"><ChevronLeft size={24} /></button>
-                            <button onClick={goToNext} className="text-white p-2 rounded-full border border-white/20"><ChevronRight size={24} /></button>
-                        </div>
+                        <>
+                            <GlassIconButton onClick={goToPrev} label="Foto anterior" glass={darkGlass} className="absolute left-3 top-1/2 -translate-y-1/2 z-10">
+                                <ChevronLeft size={26} />
+                            </GlassIconButton>
+                            <GlassIconButton onClick={goToNext} label="Foto siguiente" glass={darkGlass} className="absolute right-3 top-1/2 -translate-y-1/2 z-10">
+                                <ChevronRight size={26} />
+                            </GlassIconButton>
+                        </>
                     )}
                 </div>
 
@@ -240,15 +255,6 @@ const PhotoModal: React.FC = () => {
                         </div>
                     </div>
                 </div>
-
-                {playlist.length > 1 && (
-                    <div
-                        className="hidden md:flex w-[60px] items-center justify-center cursor-pointer hover:bg-black/20 text-white/30 hover:text-white transition-colors"
-                        onClick={goToNext}
-                    >
-                        <ChevronRight size={48} />
-                    </div>
-                )}
             </div>
         </div>
     );

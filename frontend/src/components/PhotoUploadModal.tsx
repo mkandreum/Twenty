@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { X, Tag, Send, Image as ImageIcon, Search } from 'lucide-react';
 import api, { apiError } from '../api';
+import { LiquidSheet } from './LiquidUI';
+import { blueGlass } from '../liquid';
+
 import { useToast } from '../contexts/ToastContext';
 
 interface PhotoUploadModalProps {
@@ -73,8 +76,7 @@ const PhotoUploadModal: React.FC<PhotoUploadModalProps> = ({ file, onClose, onSu
       f.name.toLowerCase().includes(tagSearch.toLowerCase())
    );
 
-   return (
-      <div className="fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4 backdrop-blur-sm animate-in fade-in duration-200">
+   const card = (
          <div className="bg-[var(--card-bg)] w-full max-w-[700px] rounded-[4px] shadow-2xl overflow-hidden flex flex-col md:flex-row border border-[var(--border-color)] transition-colors duration-200">
             {/* Image Preview Area */}
             <div className="md:w-1/2 bg-[var(--bg-color)] p-1 flex items-center justify-center border-b md:border-b-0 md:border-r border-[var(--border-color)] transition-colors duration-200">
@@ -190,6 +192,20 @@ const PhotoUploadModal: React.FC<PhotoUploadModalProps> = ({ file, onClose, onSu
                </div>
             </div>
          </div>
+   );
+
+   // Móvil: hoja de cristal desde abajo. Ordenador: la ventana de siempre.
+   if (window.matchMedia('(max-width: 767px)').matches) {
+      return (
+         <LiquidSheet open onClose={onClose} title="Subir nueva foto" detents={[0.92]} glass={blueGlass}>
+            <div className="px-2 pb-6">{card}</div>
+         </LiquidSheet>
+      );
+   }
+
+   return (
+      <div className="fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4 backdrop-blur-sm animate-in fade-in duration-200">
+         {card}
       </div>
    );
 };

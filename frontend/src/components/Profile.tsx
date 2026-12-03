@@ -6,7 +6,14 @@ import { usePhotoModal } from '../contexts/PhotoModalContext';
 import api, { apiError } from '../api';
 import { User, Post } from '../types';
 import CommentSection from './CommentSection';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { LiquidSegmented } from './LiquidUI';
+import { FeedSkeleton, ProfileSkeleton } from './Skeletons';
+import { GREEN, themeGlass } from '../liquid';
+import { useTheme } from '../contexts/ThemeContext';
+
+const PRIVACY_VALUES = ['public', 'friends', 'private'];
+const PRIVACY_LABELS = ['Público', 'Amigos', 'Privado'];
 import Cropper from 'react-easy-crop';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -14,6 +21,16 @@ const Profile: React.FC = () => {
    const { user, updateUser, logout } = useAuth();
    const { showToast } = useToast();
    const { id } = useParams<{ id: string }>();
+   const [searchParams, setSearchParams] = useSearchParams();
+   const { theme } = useTheme();
+
+   // Desde el abanico "Subir → Foto de perfil": abrir el selector de foto
+   useEffect(() => {
+      if (searchParams.get('avatar') === '1' && !id) {
+         setSearchParams({}, { replace: true });
+         setTimeout(() => document.getElementById('avatar-input')?.click(), 400);
+      }
+   }, [searchParams, id]);
    const navigate = useNavigate();
    const { openPhoto } = usePhotoModal();
    const [profileUser, setProfileUser] = useState<User | null>(null);
@@ -301,7 +318,7 @@ const Profile: React.FC = () => {
          return (
             <button
                onClick={() => setIsEditing(!isEditing)}
-               className="flex items-center gap-1 bg-[#f2f6f9] border border-[#ccc] px-2 py-1 rounded-[3px] text-[11px] text-[#333] font-bold hover:bg-[#e1e9f0]"
+               className="flex items-center gap-1 bg-[var(--btn-soft-bg)] border border-[var(--border-color)] px-2 py-1 rounded-[3px] text-[11px] text-[var(--text-main)] font-bold hover:bg-[var(--btn-soft-hover)]"
             >
                <Edit3 size={12} /> {isEditing ? 'Cancelar' : 'Editar mi perfil'}
             </button>
@@ -320,7 +337,7 @@ const Profile: React.FC = () => {
             );
          case 'pending_sent':
             return (
-               <button className="flex items-center gap-1 bg-[#f2f6f9] border border-[#ccc] px-2 py-1 rounded-[3px] text-[11px] text-[#999] cursor-default">
+               <button className="flex items-center gap-1 bg-[var(--btn-soft-bg)] border border-[var(--border-color)] px-2 py-1 rounded-[3px] text-[11px] text-[#999] cursor-default">
                   Solicitud enviada
                </button>
             );
@@ -338,10 +355,10 @@ const Profile: React.FC = () => {
          case 'accepted':
             return (
                <div className="flex gap-2">
-                  <button className="flex items-center gap-1 bg-[#f2f6f9] border border-[#ccc] px-2 py-1 rounded-[3px] text-[11px] text-[#333] hover:bg-[#e1e9f0]">
+                  <button className="flex items-center gap-1 bg-[var(--btn-soft-bg)] border border-[var(--border-color)] px-2 py-1 rounded-[3px] text-[11px] text-[var(--text-main)] hover:bg-[var(--btn-soft-hover)]">
                      <Mail size={12} /> Enviar mensaje
                   </button>
-                  <button className="flex items-center gap-1 bg-[#f2f6f9] border border-[#ccc] px-2 py-1 rounded-[3px] text-[11px] text-[#333] hover:bg-[#e1e9f0] cursor-default">
+                  <button className="flex items-center gap-1 bg-[var(--btn-soft-bg)] border border-[var(--border-color)] px-2 py-1 rounded-[3px] text-[11px] text-[var(--text-main)] hover:bg-[var(--btn-soft-hover)] cursor-default">
                      Amigo
                   </button>
                   <button
@@ -357,7 +374,7 @@ const Profile: React.FC = () => {
       }
    };
 
-   if (isLoading) return <div className="p-4">Cargando perfil...</div>;
+   if (isLoading) return <ProfileSkeleton />;
    if (!profileUser) return <div className="p-4">Usuario no encontrado</div>;
 
    return (
@@ -481,6 +498,7 @@ const Profile: React.FC = () => {
                         <Camera className="text-white mb-1" />
                         <span className="text-white text-xs font-bold">Cambiar foto</span>
                         <input
+                           id="avatar-input"
                            type="file"
                            accept="image/*"
                            className="hidden"
@@ -510,7 +528,7 @@ const Profile: React.FC = () => {
                         />
                      </div>
                      <div>
-                        <label className="block font-bold text-[#666] mb-1">Apellidos</label>
+                        <label className="block font-bold text-[var(--text-muted)] mb-1">Apellidos</label>
                         <input
                            type="text"
                            className="w-full bg-[var(--input-bg)] text-[var(--input-text)] border border-[var(--border-color)] rounded-[2px] p-1.5 focus:border-[#59B200] outline-none transition-colors"
@@ -539,9 +557,9 @@ const Profile: React.FC = () => {
                      </div>
                      <div className="flex gap-2">
                         <div className="flex-1">
-                           <label className="block font-bold text-[#666] mb-1">Sexo</label>
+                           <label className="block font-bold text-[var(--text-muted)] mb-1">Sexo</label>
                            <select
-                              className="w-full border border-[#ccc] rounded-[2px] p-1"
+                              className="w-full border border-[var(--border-color)] rounded-[2px] p-1"
                               value={editData.gender || ''}
                               onChange={(e) => setEditData({ ...editData, gender: e.target.value })}
                            >
@@ -551,45 +569,47 @@ const Profile: React.FC = () => {
                            </select>
                         </div>
                         <div className="w-16">
-                           <label className="block font-bold text-[#666] mb-1">Edad</label>
+                           <label className="block font-bold text-[var(--text-muted)] mb-1">Edad</label>
                            <input
                               type="number"
-                              className="w-full border border-[#ccc] rounded-[2px] p-1"
+                              className="w-full border border-[var(--border-color)] rounded-[2px] p-1"
                               value={editData.age || ''}
                               onChange={(e) => setEditData({ ...editData, age: Number(e.target.value) })}
                            />
                         </div>
                      </div>
                      <div>
-                        <label className="block font-bold text-[#666] mb-1">Situación sentimental</label>
+                        <label className="block font-bold text-[var(--text-muted)] mb-1">Situación sentimental</label>
                         <input
                            type="text"
-                           className="w-full border border-[#ccc] rounded-[2px] p-1"
+                           className="w-full border border-[var(--border-color)] rounded-[2px] p-1"
                            value={editData.relationshipStatus || ''}
                            onChange={(e) => setEditData({ ...editData, relationshipStatus: e.target.value })}
                            placeholder="Soltero, Casado..."
                         />
                      </div>
                      <div>
-                        <label className="block font-bold text-[#666] mb-1">Localidad</label>
+                        <label className="block font-bold text-[var(--text-muted)] mb-1">Localidad</label>
                         <input
                            type="text"
-                           className="w-full border border-[#ccc] rounded-[2px] p-1"
+                           className="w-full border border-[var(--border-color)] rounded-[2px] p-1"
                            value={editData.location || ''}
                            onChange={(e) => setEditData({ ...editData, location: e.target.value })}
                         />
                      </div>
                      <div>
-                        <label className="block font-bold text-[#666] mb-1">Privacidad del perfil</label>
-                        <select
-                           className="w-full border border-[var(--border-color)] rounded-[2px] p-1 bg-[var(--input-bg)] text-[var(--input-text)] outline-none"
-                           value={editData.privacy || 'public'}
-                           onChange={(e) => setEditData({ ...editData, privacy: e.target.value })}
-                        >
-                           <option value="public">Público (Todo el mundo)</option>
-                           <option value="friends">Solo amigos</option>
-                           <option value="private">Privado (Solo yo)</option>
-                        </select>
+                        <label className="block font-bold text-[var(--text-muted)] mb-1">Privacidad del perfil</label>
+                        <LiquidSegmented
+                           items={PRIVACY_LABELS}
+                           selected={Math.max(0, PRIVACY_VALUES.indexOf(editData.privacy || 'public'))}
+                           onSelect={(i) => setEditData({ ...editData, privacy: PRIVACY_VALUES[i] })}
+                           accent={GREEN}
+                           onAccent="#ffffff"
+                           content={theme === 'dark' ? '#cbd5e1' : '#555555'}
+                           height={30}
+                           glass={themeGlass(theme)}
+                           className="lui-seg-vintage"
+                        />
                         <p className="text-[9px] text-gray-400 mt-1 italic">
                            Controla quién puede ver tus fotos y muro.
                         </p>
@@ -688,7 +708,7 @@ const Profile: React.FC = () => {
                                  className="w-full aspect-square object-cover border border-[#eee] group-hover:border-[#005599] transition-colors"
                                  alt={visitor.name}
                               />
-                              <div className="text-[8px] text-center mt-0.5 truncate text-[#666]">
+                              <div className="text-[8px] text-center mt-0.5 truncate text-[var(--text-muted)]">
                                  {visitor.name}
                               </div>
                            </div>
@@ -730,7 +750,7 @@ const Profile: React.FC = () => {
                            />
                            <button
                               onClick={() => document.getElementById('post-image')?.click()}
-                              className={`flex items-center gap-1 text-[11px] font-bold ${postImage ? 'text-[#59B200]' : 'text-[#888]'} hover:text-[#555] transition-colors`}
+                              className={`flex items-center gap-1 text-[11px] font-bold ${postImage ? 'text-[#59B200]' : 'text-[#888]'} hover:text-[var(--text-muted)] transition-colors`}
                            >
                               <Camera size={14} /> {postImage ? 'Imagen lista' : 'Adjuntar foto'}
                            </button>
@@ -749,7 +769,7 @@ const Profile: React.FC = () => {
 
                <div className="flex flex-col">
                   {isLoading ? (
-                     <div className="p-4 text-center text-xs text-gray-500">Cargando publicaciones...</div>
+                     <FeedSkeleton count={2} />
                   ) : wallPosts.length === 0 ? (
                      <div className="p-4 text-center text-xs text-gray-500">No hay publicaciones en el tablón.</div>
                   ) : (

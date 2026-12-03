@@ -74,6 +74,8 @@ const Invitations: React.FC<InvitationsProps> = ({ compact = false }) => {
                 <div className={`flex ${compact ? 'flex-col' : 'flex-col sm:flex-row'} gap-2`}>
                     <input
                         type="email"
+                        id={compact ? undefined : 'invite-email'}
+                        aria-label="Email de tu amigo"
                         placeholder="Email de tu amigo..."
                         className="flex-1 p-1.5 md:p-2 text-[11px] md:text-[12px] border border-[var(--border-color)] rounded-[2px] bg-[var(--input-bg)] text-[var(--input-text)] outline-none focus:border-[#2B7BB9] transition-colors"
                         value={inviteEmail}

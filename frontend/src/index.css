@@ -19,6 +19,8 @@
     --toast-info-bg: #e3f2fd;
     --toast-info-border: #bbdefb;
     --toast-info-text: #0d47a1;
+    --btn-soft-bg: #f2f6f9;
+    --btn-soft-hover: #e1e9f0;
     --text-muted: #666666;
     --status-border: #dce5ed;
 }
@@ -26,6 +28,8 @@
 [data-theme='dark'] {
     color-scheme: dark;
     --bg-color: #000000;
+    --btn-soft-bg: #1a1a1a;
+    --btn-soft-hover: #262626;
     --card-bg: #111111;
     --text-main: #f1f5f9;
     --text-secondary: #60a5fa;
@@ -123,4 +127,43 @@ form input {
 
 ::-webkit-scrollbar-thumb:hover {
     background: #999;
+}
+/* ───────── Cristal líquido (LiquidUI) con look vintage ───────── */
+
+/* Interruptor del tema en la cabecera, un poco más pequeño */
+.lui-toggle-sm { transform: scale(0.72); margin: 0 -9px; }
+
+/* Segmentados con la tipografía de 2010 */
+.lui-seg-vintage { font-family: Arial, Helvetica, sans-serif; }
+.lui-seg-vintage .lui-seg-item { font-size: 11px; font-weight: 700; }
+
+/* Barra del móvil */
+.twentty-pill .lbp-lab { font: 700 13px/18px Arial, Helvetica, sans-serif; }
+
+/* Isla con la letra de Twentty */
+.lui-island { font-family: Arial, Helvetica, sans-serif; }
+
+/* Chips sobre fotos: Arial, canto de 10 px y sin cortar */
+.lui-chip-r { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 10px; font-family: Arial, Helvetica, sans-serif; font-size: 12px; line-height: 16px; white-space: nowrap; }
+
+/* Bloques de carga */
+@keyframes skeleton-pulse { 0%, 100% { opacity: 1 } 50% { opacity: .45 } }
+.skeleton-pulse { animation: skeleton-pulse 1.4s ease-in-out infinite; }
+
+/* Móvil: hueco para la barra de cristal y letra algo más grande (el ordenador no cambia) */
+@media (max-width: 767px) {
+    body { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 92px); }
+    .text-\[9px\] { font-size: 11px; }
+    .text-\[10px\] { font-size: 12px; }
+    .text-\[11px\] { font-size: 13px; }
+    .text-\[12px\] { font-size: 14px; }
+}
+
+/* Pantallas táctiles: zonas de toque de 44 px como mínimo */
+@media (pointer: coarse) {
+    .tap-target { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .skeleton-pulse { animation: none; }
 }

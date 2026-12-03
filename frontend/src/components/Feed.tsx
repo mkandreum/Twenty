@@ -7,6 +7,10 @@ import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { useSocket } from '../contexts/SocketContext';
 import api, { apiError } from '../api';
+import { FeedSkeleton } from './Skeletons';
+import { LiquidChip, menuRef, usePullRefresh } from './LiquidUI';
+import { darkGlass, icons, themeGlass } from '../liquid';
+import { useTheme } from '../contexts/ThemeContext';
 import { Post } from '../types';
 import CommentSection from './CommentSection';
 import { usePhotoModal } from '../contexts/PhotoModalContext';
@@ -28,6 +32,7 @@ const Feed: React.FC = () => {
    const [page, setPage] = useState(1);
    const [hasMore, setHasMore] = useState(true);
    const [isLoadingMore, setIsLoadingMore] = useState(false);
+   const { theme } = useTheme();
    const [limit] = useState(10);
    const observer = useRef<IntersectionObserver | null>(null);
    const lastPostElementRef = useCallback((node: HTMLDivElement | null) => {
@@ -50,6 +55,13 @@ const Feed: React.FC = () => {
    const [unreadNotifications, setUnreadNotifications] = useState<any[]>([]);
    const [stats, setStats] = useState({ visits: 0 });
    const [recentVisitors, setRecentVisitors] = useState<any[]>([]);
+
+   // Tirar hacia abajo arriba del todo (móvil): gota de cristal y se recarga el muro
+   usePullRefresh(async () => {
+      setPage(1);
+      setHasMore(true);
+      await Promise.all([fetchFeed(1, true), fetchUnreadNotifications()]);
+   }, { glass: themeGlass(theme) });
 
    const fetchFeed = async (pageNum: number, isRefresh = false) => {
       try {
@@ -289,6 +301,8 @@ const Feed: React.FC = () => {
                <div className="flex gap-2 items-start">
                   <div className="flex-1 relative">
                      <input
+                        id="status-input"
+                        aria-label="¿Qué estás pensando?"
                         className="w-full border-none p-1 md:p-2 text-[15px] md:text-[18px] text-[var(--text-main)] placeholder-gray-400 outline-none !bg-transparent transition-colors duration-200"
                         value={statusText}
                         onChange={(e) => setStatusText(e.target.value.slice(0, 140))}
@@ -366,7 +380,16 @@ const Feed: React.FC = () => {
                      </div>
                   )}
 
-                  {unreadNotifications.map(notif => (
+                  {unreadNotifications.length > 3 && (
+                     <button
+                        type="button"
+                        onClick={() => document.querySelector<HTMLButtonElement>('button[aria-label^="Notificaciones"]')?.click()}
+                        className="self-start text-[11px] font-bold text-[#005599] hover:underline ml-1 order-last"
+                     >
+                        Ver las {unreadNotifications.length} novedades
+                     </button>
+                  )}
+                  {unreadNotifications.slice(0, 3).map(notif => (
                      <div key={notif.id} className="flex flex-col gap-1 w-full animate-in fade-in slide-in-from-top-1 duration-300">
                         <div
                            className="flex items-center gap-2 group cursor-pointer hover:bg-[var(--border-soft)] p-1.5 rounded-sm transition-colors border-l-2 border-[#59B200] bg-[var(--card-bg)] shadow-sm"
@@ -381,6 +404,7 @@ const Feed: React.FC = () => {
                               {['photo_post', 'video_post', 'status_post'].includes(notif.type) && <Bell size={16} />}
                               {notif.type === 'message' && <Mail size={16} />}
                               {['friendship', 'friendship_accepted'].includes(notif.type) && <UserPlus size={16} />}
+                              {notif.type === 'like' && <Heart size={16} />}
                            </div>
                            <div className="flex flex-col flex-1">
                               <span className="text-[14px] md:text-[16px] font-bold text-[#59B200] group-hover:underline leading-tight">
@@ -438,7 +462,7 @@ const Feed: React.FC = () => {
          </div>
 
          {isLoading ? (
-            <div className="p-4 text-center text-[var(--text-muted)] text-xs transition-colors duration-200">Cargando novedades...</div>
+            <FeedSkeleton />
          ) : (
             <div className="flex flex-col gap-4">
                {posts.length === 0 && (
@@ -450,6 +474,12 @@ const Feed: React.FC = () => {
                {posts.map((post) => (
                   <div
                      key={post.id}
+                     // Mantener pulsado (móvil): menú de cristal con las acciones del post
+                     ref={menuRef([
+                        { label: post.likedByMe ? 'Ya no me mola' : '¡Me mola!', icon: icons.heart, onSelect: () => handleToggleLike(post.id) },
+                        { label: `Ver perfil de ${post.user.name}`, icon: icons.user, onSelect: () => navigate(`/profile/${post.userId}`) },
+                        ...(post.userId === user?.id ? [{ label: 'Borrar', icon: icons.trash, destructive: true, onSelect: () => handleDeletePost(post.id) }] : []),
+                     ], { glass: themeGlass(theme) })}
                      className="flex gap-2 hover:bg-[var(--border-soft)] p-1 rounded-sm transition-colors duration-200"
                   >
                      {/* Avatar */}
@@ -473,8 +503,9 @@ const Feed: React.FC = () => {
                         {post.userId === user?.id && (
                            <button
                               onClick={() => handleDeletePost(post.id)}
-                              className="absolute top-0 right-0 text-gray-300 hover:text-red-500 transition-colors p-1"
+                              className="absolute top-0 right-0 text-gray-300 hover:text-red-500 transition-colors p-1 tap-target"
                               title="Borrar"
+                              aria-label="Borrar publicación"
                            >
                               <X size={14} />
                            </button>
@@ -487,12 +518,15 @@ const Feed: React.FC = () => {
                         <div className="text-[10px] text-[var(--text-muted)] mb-1 flex items-center gap-2 transition-colors duration-200">
                            {new Date(post.createdAt).toLocaleString()}
                            <span className="mx-1">·</span>
-                           <button
+                           <motion.button
+                              initial={false}
+                              animate={post.likedByMe ? { scale: [1, 1.25, 0.95, 1] } : { scale: 1 }}
+                              transition={{ duration: 0.45, ease: 'easeOut' }}
                               onClick={() => handleToggleLike(post.id)}
-                              className={`font-bold hover:underline ${post.likedByMe ? 'text-[#59B200]' : 'text-[#005599]'}`}
+                              className={`font-bold hover:underline inline-block ${post.likedByMe ? 'text-[#59B200]' : 'text-[#005599]'}`}
                            >
                               {post.likedByMe ? 'Ya no me mola' : '¡Me mola!'}
-                           </button>
+                           </motion.button>
                         </div>
 
                         {post._count && post._count.likes > 0 && (
@@ -505,7 +539,7 @@ const Feed: React.FC = () => {
                         {/* Video specific */}
                         {post.type === 'video' && post.videoUrl && (
                            <div className="mt-2 w-full max-w-[400px]">
-                              <div className="aspect-video bg-black rounded-sm overflow-hidden border border-[#ccc]">
+                              <div className="aspect-video bg-black rounded-sm overflow-hidden border border-[var(--border-color)]">
                                  <iframe
                                     width="100%"
                                     height="100%"
@@ -525,7 +559,7 @@ const Feed: React.FC = () => {
                         {/* Photo specific */}
                         {post.type === 'photo' && post.image && (
                            <div className="mt-2 flex flex-col gap-2">
-                              <div className="border border-[var(--border-color)] p-1 bg-[var(--card-bg)] inline-block shadow-sm hover:border-[var(--text-secondary)] cursor-pointer transition-all hover:scale-[1.01] self-start">
+                              <div className="relative border border-[var(--border-color)] p-1 bg-[var(--card-bg)] inline-block shadow-sm hover:border-[var(--text-secondary)] cursor-pointer transition-all hover:scale-[1.01] self-start">
                                  <img
                                     src={post.image.startsWith('http') ? post.image : `${import.meta.env.VITE_API_URL?.replace('/api', '')}${post.image}`}
                                     loading="lazy"
@@ -544,15 +578,24 @@ const Feed: React.FC = () => {
                                     }}
                                     alt="attachment"
                                  />
+                                 {/* Chips de cristal: me mola y comentarios */}
+                                 <div className="absolute left-3 bottom-3 flex gap-1.5 pointer-events-none">
+                                    <LiquidChip delay={200} glass={darkGlass} className="text-white text-[11px] font-bold">♥ {post._count?.likes ?? 0}</LiquidChip>
+                                    <LiquidChip delay={280} glass={darkGlass} className="text-white text-[11px] font-bold">💬 {post._count?.comments ?? 0}</LiquidChip>
+                                 </div>
                               </div>
                               <div className="flex justify-start">
-                                 <button
+                                 <motion.button
+                                    initial={false}
+                                    animate={post.likedByMe ? { scale: [1, 1.18, 0.95, 1] } : { scale: 1 }}
+                                    transition={{ duration: 0.45, ease: 'easeOut' }}
+                                    whileTap={{ scale: 0.92 }}
                                     onClick={() => handleToggleLike(post.id)}
-                                    className={`flex items-center gap-1.5 px-3 py-1 rounded-[3px] text-[11px] font-bold transition-all ${post.likedByMe ? 'bg-[#59B200] text-white' : 'bg-[#f2f6f9] text-[#555] border border-[#ccc] hover:bg-[#e1e9f0]'}`}
+                                    className={`flex items-center gap-1.5 px-3 py-1 rounded-[3px] text-[11px] font-bold transition-colors ${post.likedByMe ? 'bg-[#59B200] text-white' : 'bg-[var(--btn-soft-bg)] text-[var(--text-muted)] border border-[var(--border-color)] hover:bg-[var(--btn-soft-hover)]'}`}
                                  >
                                     <ThumbsUp size={12} fill={post.likedByMe ? 'white' : 'transparent'} />
                                     {post.likedByMe ? '¡Me mola!' : 'Me mola'}
-                                 </button>
+                                 </motion.button>
                               </div>
                            </div>
                         )}

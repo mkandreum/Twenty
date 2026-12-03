@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { MessageSquare } from 'lucide-react';
-import api from '../api';
+import api, { apiError } from '../api';
+import { menuRef } from './LiquidUI';
+import { icons, themeGlass } from '../liquid';
+import { useTheme } from '../contexts/ThemeContext';
 import { Comment, User } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -22,6 +25,18 @@ const CommentSection: React.FC<CommentSectionProps> = ({ postId, photoId, initia
     const [isExpanded, setIsExpanded] = useState(false);
     const [isLoading, setIsLoading] = useState(false);
     const [newComment, setNewComment] = useState('');
+    const { theme } = useTheme();
+
+    const handleDeleteComment = async (commentId: number) => {
+        if (!window.confirm('¿Borrar este comentario?')) return;
+        try {
+            await api.delete(`/comments/${commentId}`);
+            setComments(prev => prev.filter(c => c.id !== commentId));
+            setCommentCount(prev => Math.max(0, prev - 1));
+        } catch (error) {
+            alert(apiError(error, 'No se pudo borrar el comentario'));
+        }
+    };
 
     const fetchComments = async () => {
         setIsLoading(true);
@@ -147,7 +162,15 @@ const CommentSection: React.FC<CommentSectionProps> = ({ postId, photoId, initia
 
                     <div className="flex flex-col gap-3 mb-2">
                         {comments.map(comment => (
-                            <div key={comment.id} className="flex gap-2">
+                            <div
+                                key={comment.id}
+                                className="flex gap-2"
+                                ref={menuRef([
+                                    { label: comment.isLiked ? 'Ya no me mola' : 'Mola', icon: icons.heart, onSelect: () => handleToggleCommentLike(comment.id) },
+                                    { label: 'Responder', icon: icons.comment, onSelect: () => setNewComment(`@${comment.user.name} `) },
+                                    ...(comment.userId === user?.id ? [{ label: 'Borrar', icon: icons.trash, destructive: true, onSelect: () => handleDeleteComment(comment.id) }] : []),
+                                ], { glass: themeGlass(theme) })}
+                            >
                                 <img
                                     src={getAvatarUrl(comment.user.avatar, comment.user.name)}
                                     className="w-8 h-8 object-cover border border-[var(--border-color)] rounded-[2px] p-[1px] bg-[var(--card-bg)] shadow-sm cursor-pointer transition-colors duration-200"

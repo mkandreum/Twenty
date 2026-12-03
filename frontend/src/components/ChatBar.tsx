@@ -5,19 +5,35 @@ import { useAuth } from '../contexts/AuthContext';
 import { useSocket } from '../contexts/SocketContext';
 import { User } from '../types';
 import api from '../api';
+import { LiquidSheet } from './LiquidUI';
+import { blueGlass } from '../liquid';
+
+const useIsMobile = () => {
+   const query = '(max-width: 767px)';
+   const [mobile, setMobile] = useState(() => window.matchMedia(query).matches);
+   useEffect(() => {
+      const mq = window.matchMedia(query);
+      const onChange = () => setMobile(mq.matches);
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+   }, []);
+   return mobile;
+};
 
 const ChatWindow = ({
    friend,
    onClose,
    currentUser,
    bottomOffset,
-   isOnline
+   isOnline,
+   embedded = false
 }: {
    friend: User,
    onClose: () => void,
    currentUser: User,
    bottomOffset: number,
-   isOnline: boolean
+   isOnline: boolean,
+   embedded?: boolean
 }) => {
    const { socket } = useSocket();
    const [messages, setMessages] = useState<any[]>([]);
@@ -138,8 +154,10 @@ const ChatWindow = ({
 
    return (
       <div
-         className="fixed right-2 md:right-20 w-[calc(100%-16px)] md:w-[280px] bg-[var(--card-bg)] border border-[var(--border-color)] shadow-2xl rounded-t-lg z-40 flex flex-col transition-[bottom,opacity] duration-300 ease-in-out"
-         style={{ bottom: `${bottomOffset}px` }}
+         className={embedded
+            ? 'flex flex-col h-full min-h-0 rounded-[6px] overflow-hidden border border-[var(--border-color)] bg-[var(--card-bg)]'
+            : 'fixed right-2 md:right-20 w-[calc(100%-16px)] md:w-[280px] bg-[var(--card-bg)] border border-[var(--border-color)] shadow-2xl rounded-t-lg z-40 flex flex-col transition-[bottom,opacity] duration-300 ease-in-out'}
+         style={embedded ? undefined : { bottom: `${bottomOffset}px` }}
       >
          {/* Header */}
          <div
@@ -158,7 +176,7 @@ const ChatWindow = ({
 
          {/* Body */}
          <div
-            className="h-[250px] overflow-y-auto p-3 bg-[var(--card-bg)] text-[12px] flex flex-col gap-3 transition-colors duration-200"
+            className={`${embedded ? 'flex-1 min-h-[220px] text-[14px]' : 'h-[250px] text-[12px]'} overflow-y-auto p-3 bg-[var(--card-bg)] flex flex-col gap-3 transition-colors duration-200`}
             ref={scrollRef}
          >
             {messages.length === 0 && !isFriendTyping && (
@@ -244,6 +262,15 @@ const ChatBar: React.FC = () => {
    const [bottomOffset, setBottomOffset] = useState(0); // Base is 0 for the sticky bar
    const chatListRef = useRef<HTMLDivElement>(null);
    const chatTriggerRef = useRef<HTMLDivElement>(null);
+   const isMobile = useIsMobile();
+   const [mobileOpen, setMobileOpen] = useState(false);
+
+   // La pestaña "Chat" de la barra del móvil abre la hoja de cristal
+   useEffect(() => {
+      const open = () => setMobileOpen(true);
+      window.addEventListener('twentty:open-chat', open);
+      return () => window.removeEventListener('twentty:open-chat', open);
+   }, []);
 
    // Unified Viewport Handler
    useEffect(() => {
@@ -315,6 +342,66 @@ const ChatBar: React.FC = () => {
       .filter(f => `${f.name} ${f.lastName || ''}`.toLowerCase().includes(friendSearch.trim().toLowerCase()))
       .sort((a, b) => Number(onlineUserIds.includes(b.id)) - Number(onlineUserIds.includes(a.id)));
 
+   const friendRows = (big: boolean) => visibleFriends.length > 0 ? visibleFriends.map(friend => {
+      const isOnline = onlineUserIds.includes(friend.id);
+      return (
+         <button
+            type="button"
+            key={friend.id}
+            className={`w-full text-left flex items-center gap-2 ${big ? 'p-2.5 min-h-[48px]' : 'p-1.5'} hover:bg-[var(--border-soft)] cursor-pointer rounded-[2px] transition-colors duration-200`}
+            onClick={() => setActiveChatUser(friend)}
+         >
+            <div className={`w-2 h-2 rounded-full shrink-0 ${isOnline ? 'bg-[#59B200]' : 'bg-gray-300'}`}></div>
+            <img
+               src={friend.avatar || `/api/proxy/avatar?name=${encodeURIComponent(friend.name)}`}
+               className={`${big ? 'w-8 h-8' : 'w-5 h-5'} rounded-sm object-cover bg-[var(--bg-color)] ${!isOnline ? 'grayscale opacity-70' : ''}`}
+               alt=""
+            />
+            <span className={`${big ? 'text-[14px]' : 'text-[11px]'} ${isOnline ? 'text-[var(--text-main)] font-bold' : 'text-gray-500'} truncate transition-colors duration-200`}>{friend.name}</span>
+         </button>
+      );
+   }) : (
+      <div className="text-[10px] text-gray-400 p-2">{friends.length ? 'Nadie con ese nombre' : 'No tienes amigos todavía'}</div>
+   );
+
+   // Móvil: lista de amigos y conversación dentro de una hoja de cristal
+   if (isMobile) {
+      return (
+         <LiquidSheet
+            open={mobileOpen}
+            onClose={() => { setMobileOpen(false); setActiveChatUser(null); }}
+            // Título fijo: si cambia, LiquidSheet vuelve a crear la hoja (y la cierra)
+            title="Chat"
+            detents={[0.92]}
+            glass={blueGlass}
+         >
+            <div className="flex flex-col px-3 pb-4 text-[var(--text-main)]" style={{ height: 'calc(92dvh - 110px)' }}>
+               {activeChatUser ? (
+                  <>
+                     <button type="button" onClick={() => setActiveChatUser(null)} className="self-start text-[14px] font-bold text-white mb-2 py-1 tap-target !justify-start">
+                        ‹ Amigos
+                     </button>
+                     <ChatWindow
+                        friend={activeChatUser}
+                        currentUser={user}
+                        onClose={() => setActiveChatUser(null)}
+                        bottomOffset={0}
+                        isOnline={onlineUserIds.includes(activeChatUser.id)}
+                        embedded
+                     />
+                  </>
+               ) : (
+                  <>
+                     <div className="text-white/85 text-[13px] font-bold mb-2">{onlineFriends.length} conectados de {friends.length}</div>
+                     <input type="text" placeholder="Buscar amigo" aria-label="Buscar amigo" value={friendSearch} onChange={e => setFriendSearch(e.target.value)} className="w-full text-[14px] p-2 bg-[var(--input-bg)] text-[var(--input-text)] border border-[var(--border-color)] rounded-[3px] mb-2 focus:outline-none" />
+                     <div className="overflow-y-auto flex-1 bg-[var(--card-bg)] border border-[var(--border-color)] rounded-[6px] p-1">{friendRows(true)}</div>
+                  </>
+               )}
+            </div>
+         </LiquidSheet>
+      );
+   }
+
    return (
       <>
          {/* Sticky Bottom Bar */}
@@ -363,28 +450,7 @@ const ChatBar: React.FC = () => {
                </div>
                <div className="overflow-y-auto p-1 flex-1 h-[300px]">
                   <input type="text" placeholder="Buscar amigo" value={friendSearch} onChange={e => setFriendSearch(e.target.value)} className="w-full text-[11px] p-1 bg-[var(--input-bg)] text-[var(--input-text)] border border-[var(--border-color)] rounded-[2px] mb-2 focus:outline-none transition-colors" />
-                  {visibleFriends.length > 0 ? visibleFriends.map(friend => {
-                     const isOnline = onlineUserIds.includes(friend.id);
-                     return (
-                        <div
-                           key={friend.id}
-                           className="flex items-center gap-2 p-1.5 hover:bg-[var(--border-soft)] cursor-pointer rounded-[2px] transition-colors duration-200"
-                           onClick={() => {
-                              setActiveChatUser(friend);
-                           }}
-                        >
-                           <div className={`w-2 h-2 rounded-full ${isOnline ? 'bg-[#59B200]' : 'bg-gray-300'}`}></div>
-                           <img
-                              src={friend.avatar || `/api/proxy/avatar?name=${encodeURIComponent(friend.name)}`}
-                              className={`w-5 h-5 rounded-sm object-cover bg-[var(--bg-color)] ${!isOnline ? 'grayscale opacity-70' : ''}`}
-                              alt={friend.name}
-                           />
-                           <span className={`text-[11px] ${isOnline ? 'text-[var(--text-main)] font-bold' : 'text-gray-500'} truncate transition-colors duration-200`}>{friend.name}</span>
-                        </div>
-                     );
-                  }) : (
-                     <div className="text-[10px] text-gray-400 p-2">No tienes amigos todavía</div>
-                  )}
+                  {friendRows(false)}
                </div>
             </div>
          )}

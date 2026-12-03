@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { Bell, Camera, Image as ImageIcon, Search, User, X, MessageCircle, Tag, Mail, UserPlus, Sun, Moon } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -8,6 +8,22 @@ import api from '../api';
 import PhotoUploadModal from './PhotoUploadModal';
 import { useSocket } from '../contexts/SocketContext';
 import { usePhotoModal } from '../contexts/PhotoModalContext';
+import { LiquidBadge, LiquidSegmented, LiquidToggle, showIsland, useFan } from './LiquidUI';
+import { blueGlass, icons, RED, GREEN, BLUE, themeGlass } from '../liquid';
+
+const NOTIF_FILTERS = ['Todo', 'Amigos', 'Comentarios', 'Mensajes'];
+const matchesFilter = (n: any, f: number) => {
+  if (f === 1) return ['friendship', 'friendship_accepted'].includes(n.type);
+  if (f === 2) return ['comment_post', 'comment_photo', 'tag_post', 'tag_photo', 'like'].includes(n.type);
+  if (f === 3) return n.type === 'message';
+  return true;
+};
+
+const NOTIF_ICON: Record<string, string> = {
+  message: icons.chat, friendship: icons.users, friendship_accepted: icons.users,
+  like: icons.heart, comment_post: icons.comment, comment_photo: icons.comment,
+  tag_photo: icons.tag, tag_post: icons.tag,
+};
 
 const Header: React.FC = () => {
   const { user, logout } = useAuth();
@@ -25,7 +41,18 @@ const Header: React.FC = () => {
   const [notifications, setNotifications] = useState<any[]>([]);
   const [unreadNotifsCount, setUnreadNotifsCount] = useState(0);
   const [showNotifs, setShowNotifs] = useState(false);
+  const [notifFilter, setNotifFilter] = useState(0);
   const { socket } = useSocket();
+  const uploadBtnRef = useRef<HTMLButtonElement>(null);
+  const notificationClickRef = useRef<((n: any) => void) | null>(null);
+
+  // Mantener pulsado "Subir": abanico con lo que se puede publicar
+  useFan(uploadBtnRef, [
+    { label: 'Foto', icon: icons.camera, onSelect: () => document.getElementById('photo-upload')?.click() },
+    { label: 'Estado', icon: icons.status, onSelect: () => { navigate('/'); setTimeout(() => document.getElementById('status-input')?.focus(), 300); } },
+    { label: 'Foto de perfil', icon: icons.avatar, onSelect: () => navigate('/profile?avatar=1') },
+    { label: 'Invitar', icon: icons.invite, onSelect: () => { navigate('/'); setTimeout(() => document.getElementById('invite-email')?.focus(), 300); } },
+  ], { angles: [95, 165], radius: 150, glass: blueGlass });
 
   useEffect(() => {
     if (user) {
@@ -38,6 +65,16 @@ const Header: React.FC = () => {
       const handleNewNotification = (notification: any) => {
         setNotifications(prev => [notification, ...prev]);
         setUnreadNotifsCount(prev => prev + 1);
+        // Aviso en directo en la isla; al tocarlo se abre como desde la lista
+        if (notification?.content) {
+          showIsland({
+            title: notification.type === 'message' ? 'Nuevo mensaje' : '¡Novedades!',
+            text: notification.content,
+            icon: NOTIF_ICON[notification.type] || icons.bell,
+            accent: notification.type === 'like' ? '#ff8fa3' : GREEN,
+            onTap: () => notificationClickRef.current?.(notification),
+          });
+        }
       };
 
       socket.on('notification', handleNewNotification);
@@ -172,6 +209,8 @@ const Header: React.FC = () => {
     }
   };
 
+  notificationClickRef.current = handleNotificationClick;
+
   if (!user) return null;
 
   // Active link helper
@@ -193,7 +232,7 @@ const Header: React.FC = () => {
             </span>
           </div>
 
-          <nav className="flex items-center gap-0.5 md:gap-1 pl-1 md:pl-4 overflow-x-auto no-scrollbar">
+          <nav className="hidden md:flex items-center gap-0.5 md:gap-1 pl-1 md:pl-4 overflow-x-auto no-scrollbar">
             <Link
               to="/"
               className={`flex items-center gap-1 px-1.5 md:px-3 py-1 rounded-md text-white transition-colors shrink-0 ${isActive('/') ? 'bg-black/10' : 'hover:bg-white/10'}`}
@@ -255,13 +294,18 @@ const Header: React.FC = () => {
 
 
           <div className="flex items-center gap-1.5 md:gap-3 shrink-0">
-            {/* Theme Toggle */}
+            {/* Theme Toggle: interruptor de cristal en escritorio, icono en el móvil */}
+            <div className="hidden md:flex items-center gap-1.5 text-white/80" title={theme === 'light' ? 'Modo Oscuro' : 'Modo Claro'}>
+              <Sun size={13} />
+              <LiquidToggle checked={theme === 'dark'} onChange={toggleTheme} label="Modo oscuro" accent="#1e3a5f" off="rgba(255,255,255,0.28)" className="lui-toggle-sm" />
+              <Moon size={13} />
+            </div>
             <motion.button
-              whileHover={{ scale: 1.1 }}
               whileTap={{ scale: 0.9 }}
               onClick={toggleTheme}
-              className="p-1.5 rounded-full hover:bg-black/10 text-white transition-colors"
+              className="md:hidden p-2 rounded-full hover:bg-black/10 text-white transition-colors"
               title={theme === 'light' ? 'Modo Oscuro' : 'Modo Claro'}
+              aria-label={theme === 'light' ? 'Modo Oscuro' : 'Modo Claro'}
             >
               {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
             </motion.button>
@@ -280,27 +324,28 @@ const Header: React.FC = () => {
                 e.target.value = '';
               }}
             />
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
+            <button
+              ref={uploadBtnRef}
+              onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
               onClick={() => document.getElementById('photo-upload')?.click()}
+              title="Subir foto (mantén pulsado para más opciones)"
               className="bg-[#2B7BB9] text-white text-[10px] md:text-[11px] font-bold px-1.5 md:px-3 py-1 rounded-[3px] border border-[#1e5a8c] shadow-sm hover:bg-[#256ca3] transition-all flex items-center gap-1 shrink-0 px-2"
             >
               <span>Subir</span>
               <Camera size={14} />
-            </motion.button>
+            </button>
 
             {unreadNotifsCount >= 0 && (
               <div className="flex items-center gap-1 relative shrink-0">
                 <motion.button
-                  whileHover={{ scale: 1.1 }}
                   whileTap={{ scale: 0.9 }}
                   onClick={() => setShowNotifs(!showNotifs)}
-                  className={`${unreadNotifsCount > 0 ? 'bg-[#cc0000]' : 'bg-black/10'} text-white text-[9px] px-1 rounded-sm font-bold min-w-[20px] h-[18px] flex items-center justify-center transition-transform`}
+                  className="relative p-2 rounded-full text-white hover:bg-black/10 transition-colors"
                   title="Notificaciones"
+                  aria-label={`Notificaciones${unreadNotifsCount ? `: ${unreadNotifsCount} sin leer` : ''}`}
                 >
-                  <Bell size={10} className="mr-0.5" />
-                  {unreadNotifsCount}
+                  <Bell size={17} />
+                  <LiquidBadge value={unreadNotifsCount} color={RED} max={99} className="absolute -top-0.5 -right-0.5" />
                 </motion.button>
 
                 {/* Notifications Dropdown */}
@@ -345,15 +390,31 @@ const Header: React.FC = () => {
                               }
                             }}
                           >
-                            <div className="flex justify-end p-2 border-b border-[var(--border-soft)] bg-[var(--card-bg)] transition-colors duration-200">
-                              <button
-                                onClick={handleDeleteAllNotifications}
-                                className="text-[9px] text-gray-500 hover:text-red-500 font-bold uppercase transition-colors"
-                              >
-                                Borrar todas
-                              </button>
+                            <div className="p-2 border-b border-[var(--border-soft)] bg-[var(--card-bg)] transition-colors duration-200">
+                              <LiquidSegmented
+                                items={NOTIF_FILTERS}
+                                selected={notifFilter}
+                                onSelect={setNotifFilter}
+                                accent={BLUE}
+                                onAccent="#ffffff"
+                                content={theme === 'dark' ? '#cbd5e1' : '#555555'}
+                                height={30}
+                                glass={themeGlass(theme)}
+                                className="lui-seg-vintage"
+                              />
+                              <div className="flex justify-end mt-1.5">
+                                <button
+                                  onClick={handleDeleteAllNotifications}
+                                  className="text-[9px] text-gray-500 hover:text-red-500 font-bold uppercase transition-colors"
+                                >
+                                  Borrar todas
+                                </button>
+                              </div>
                             </div>
-                            {notifications.map((notif) => (
+                            {notifications.filter(n => matchesFilter(n, notifFilter)).length === 0 && (
+                              <p className="p-6 text-center text-[11px] text-gray-500">Nada por aquí</p>
+                            )}
+                            {notifications.filter(n => matchesFilter(n, notifFilter)).map((notif) => (
                               <motion.div
                                 key={notif.id}
                                 variants={{

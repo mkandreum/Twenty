@@ -73,7 +73,7 @@ const PageDetails: React.FC = () => {
     };
 
     if (isLoading) return <div className="p-10 text-center opacity-50">Cargando página...</div>;
-    if (!page) return <div className="p-10 text-center bg-white">Página no encontrada</div>;
+    if (!page) return <div className="p-10 text-center bg-[var(--card-bg)]">Página no encontrada</div>;
 
     const isCreator = currentUser?.id === page.creatorId;
 
@@ -111,7 +111,7 @@ const PageDetails: React.FC = () => {
                                     <button
                                         onClick={handleFollowToggle}
                                         className={`px-6 py-1.5 rounded-[3px] font-bold text-[12px] transition-colors ${isFollowing
-                                            ? 'bg-gray-100 text-[#555] border border-[#ccc] hover:bg-gray-200'
+                                            ? 'bg-gray-100 text-[var(--text-muted)] border border-[var(--border-color)] hover:bg-gray-200'
                                             : 'bg-[#59B200] text-white border border-[#4a9400] hover:bg-[#4a9400]'
                                             }`}
                                     >
@@ -195,7 +195,7 @@ const PageDetails: React.FC = () => {
 
                                         {/* Video if exists */}
                                         {post.videoUrl && (
-                                            <div className="mb-3 aspect-video bg-black rounded-sm overflow-hidden border border-[#ccc]">
+                                            <div className="mb-3 aspect-video bg-black rounded-sm overflow-hidden border border-[var(--border-color)]">
                                                 <iframe
                                                     width="100%"
                                                     height="100%"

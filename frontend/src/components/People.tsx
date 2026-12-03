@@ -1,4 +1,11 @@
 import React, { useState, useEffect } from 'react';
+import { LiquidSegmented, LiquidSlider } from './LiquidUI';
+import { GREEN, themeGlass } from '../liquid';
+import { useTheme } from '../contexts/ThemeContext';
+
+const GENDERS = ['', 'Hombre', 'Mujer'];
+const AGE_MIN = 14;
+const AGE_MAX = 80;
 import { Search, Filter, User as UserIcon, MapPin, Briefcase } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
@@ -10,6 +17,7 @@ const People: React.FC = () => {
     const [users, setUsers] = useState<User[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [searchQ, setSearchQ] = useState('');
+    const { theme } = useTheme();
     const [filters, setFilters] = useState({
         gender: '',
         location: '',
@@ -58,15 +66,17 @@ const People: React.FC = () => {
                         {/* Gender */}
                         <div>
                             <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1">Sexo</label>
-                            <select
-                                className="w-full border border-[var(--border-color)] rounded-[2px] p-1 text-[11px] bg-[var(--input-bg)] text-[var(--input-text)] transition-colors"
-                                value={filters.gender}
-                                onChange={(e) => setFilters({ ...filters, gender: e.target.value })}
-                            >
-                                <option value="">Todos</option>
-                                <option value="Hombre">Chicos</option>
-                                <option value="Mujer">Chicas</option>
-                            </select>
+                            <LiquidSegmented
+                                items={['Todos', 'Chicos', 'Chicas']}
+                                selected={Math.max(0, GENDERS.indexOf(filters.gender))}
+                                onSelect={(i) => setFilters({ ...filters, gender: GENDERS[i] })}
+                                accent={GREEN}
+                                onAccent="#ffffff"
+                                content={theme === 'dark' ? '#cbd5e1' : '#555555'}
+                                height={30}
+                                glass={themeGlass(theme)}
+                                className="lui-seg-vintage"
+                            />
                         </div>
 
                         {/* Location */}
@@ -87,22 +97,33 @@ const People: React.FC = () => {
                         {/* Age Range */}
                         <div>
                             <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1">Edad</label>
-                            <div className="flex items-center gap-1">
-                                <input
-                                    type="number"
-                                    placeholder="Min"
-                                    className="w-full bg-[var(--input-bg)] text-[var(--input-text)] border border-[var(--border-color)] rounded-[2px] p-1 text-[11px] transition-colors"
-                                    value={filters.ageMin}
-                                    onChange={(e) => setFilters({ ...filters, ageMin: e.target.value })}
+                            {/* Deslizadores de cristal: desde / hasta */}
+                            <div className="flex flex-col gap-1 text-[var(--text-muted)]">
+                                <span className="text-[10px]">Desde</span>
+                                <LiquidSlider
+                                    value={filters.ageMin ? Number(filters.ageMin) : AGE_MIN}
+                                    min={AGE_MIN} max={AGE_MAX} step={1}
+                                    accent={GREEN}
+                                    track={theme === 'dark' ? '#333' : '#dce5ed'}
+                                    format={(v) => (v <= AGE_MIN ? 'Cualquiera' : `${v} años`)}
+                                    label="Edad mínima"
+                                    onChange={(v) => setFilters(f => ({ ...f, ageMin: v <= AGE_MIN ? '' : String(Math.min(v, Number(f.ageMax || AGE_MAX))) }))}
                                 />
-                                <span className="text-gray-500">-</span>
-                                <input
-                                    type="number"
-                                    placeholder="Max"
-                                    className="w-full bg-[var(--input-bg)] text-[var(--input-text)] border border-[var(--border-color)] rounded-[2px] p-1 text-[11px] transition-colors"
-                                    value={filters.ageMax}
-                                    onChange={(e) => setFilters({ ...filters, ageMax: e.target.value })}
+                                <span className="text-[10px]">Hasta</span>
+                                <LiquidSlider
+                                    value={filters.ageMax ? Number(filters.ageMax) : AGE_MAX}
+                                    min={AGE_MIN} max={AGE_MAX} step={1}
+                                    accent={GREEN}
+                                    track={theme === 'dark' ? '#333' : '#dce5ed'}
+                                    format={(v) => (v >= AGE_MAX ? 'Cualquiera' : `${v} años`)}
+                                    label="Edad máxima"
+                                    onChange={(v) => setFilters(f => ({ ...f, ageMax: v >= AGE_MAX ? '' : String(Math.max(v, Number(f.ageMin || AGE_MIN))) }))}
                                 />
+                                <span className="text-[10px] text-center">
+                                    {filters.ageMin || filters.ageMax
+                                        ? `${filters.ageMin || AGE_MIN} – ${filters.ageMax || `${AGE_MAX}+`} años`
+                                        : 'Cualquier edad'}
+                                </span>
                             </div>
                         </div>
 

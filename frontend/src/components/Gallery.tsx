@@ -1,6 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Tag, Trash2 } from 'lucide-react';
+import { menuRef } from './LiquidUI';
+import { GallerySkeleton } from './Skeletons';
+import { icons, themeGlass } from '../liquid';
+import { useTheme } from '../contexts/ThemeContext';
 import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { usePhotoModal } from '../contexts/PhotoModalContext';
@@ -11,6 +15,7 @@ const Gallery: React.FC = () => {
     const { id } = useParams<{ id: string }>();
     const { user } = useAuth();
     const { openPhoto } = usePhotoModal();
+    const { theme } = useTheme();
     const [photos, setPhotos] = useState<Photo[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [userName, setUserName] = useState('');
@@ -56,7 +61,7 @@ const Gallery: React.FC = () => {
         }
     };
 
-    if (isLoading) return <div className="p-10 text-center opacity-50">Cargando galería...</div>;
+    if (isLoading) return <GallerySkeleton />;
 
     return (
         <div className="bg-[var(--bg-color)] min-h-screen transition-colors duration-200">
@@ -104,7 +109,13 @@ const Gallery: React.FC = () => {
                                     whileHover={{ y: -5, transition: { type: 'spring', stiffness: 300 } }}
                                     className="flex flex-col gap-1 group"
                                 >
-                                    <div className="relative p-1 bg-[var(--card-bg)] border border-[var(--border-color)] shadow-sm hover:shadow-md transition-all cursor-pointer">
+                                    <div
+                                        className="relative p-1 bg-[var(--card-bg)] border border-[var(--border-color)] shadow-sm hover:shadow-md transition-all cursor-pointer"
+                                        ref={menuRef([
+                                            { label: 'Ver foto', icon: icons.photos, onSelect: () => openPhoto(photo, photos) },
+                                            ...(isOwner ? [{ label: 'Borrar', icon: icons.trash, destructive: true, onSelect: () => handleDeletePhoto(photo.id) }] : []),
+                                        ], { glass: themeGlass(theme) })}
+                                    >
                                         <img
                                             src={getPhotoUrl(photo.url)}
                                             className="w-full aspect-square object-cover"

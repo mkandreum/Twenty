@@ -7,6 +7,7 @@ import Feed from './components/Feed';
 import Sidebar from './components/Sidebar';
 import LeftPanel from './components/LeftPanel';
 import ChatBar from './components/ChatBar';
+import MobileNav from './components/MobileNav';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { ViewState } from './types';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -168,6 +169,7 @@ const AppContent = () => {
       </Routes>
     </AnimatePresence>
     {isAuthenticated && <ChatBar />}
+    {isAuthenticated && <MobileNav />}
     </>
   );
 }
